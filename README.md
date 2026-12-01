@@ -43,6 +43,7 @@ End-to-end run against real Claude Code (opens the app window, sends a few tiny 
 ```
 npx electron-vite build
 npx electron scripts/e2e.mjs                 # all steps; --no-prompts skips anything that costs a prompt
+npx electron scripts/e2e.mjs --smoke         # no session, no prompt: preload API, keys reach the page, quit
 node scripts/e2e.mjs --after-exit .superpowers/sdd/2026-12-01-agent-manager-v1/e2e/exit-state.json
 ```
 

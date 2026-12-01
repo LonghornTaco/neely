@@ -1,5 +1,6 @@
 // End-to-end acceptance run: drives the REAL built main process and preload with real Claude Code.
 // Usage: npx electron-vite build && npx electron scripts/e2e.mjs [--steps=a,b,c] [--no-prompts]
+//        npx electron scripts/e2e.mjs --smoke   (no Claude session, no prompt, no clipboard)
 //
 // - userData is a fresh temp directory (never the user's real app data); config.json there lists
 //   two fresh temp directories, deleted after the run.
@@ -155,11 +156,13 @@ if (process.argv.includes('--after-exit')) {
 // ---------------------------------------------------------------------------------------------
 // App run mode.
 // ---------------------------------------------------------------------------------------------
-const { app, BrowserWindow, clipboard, ClipboardItem, ipcMain, shell } = electron
+const { app, BrowserWindow, clipboard, ClipboardItem, ipcMain, Menu, shell } = electron
 const require = createRequire(import.meta.url)
 
 const argSteps = process.argv.find((a) => a.startsWith('--steps='))
-const noPrompts = process.argv.includes('--no-prompts')
+// --smoke: start the app, check the preload API and that app shortcuts leave keys alone, quit.
+const smoke = process.argv.includes('--smoke')
+const noPrompts = smoke || process.argv.includes('--no-prompts')
 fs.mkdirSync(outDir, { recursive: true })
 
 // Temp workspace: userData plus two project directories. Long path form (no 8.3 names).
@@ -549,6 +552,57 @@ let S = {} // shared ids
 // ---------------------------------------------------------------------------------------------
 // Steps
 // ---------------------------------------------------------------------------------------------
+
+/**
+ * Smoke, no Claude session: the preload API is exposed (under the window's sandbox setting) and
+ * answers, the app menu is gone, and Ctrl+R, Ctrl+W, the zoom keys and Ctrl+Shift+I reach the page
+ * without reloading, closing, zooming or opening devtools. F12 toggles devtools (unpackaged run).
+ */
+steps.smoke = async (r) => {
+  r.sandbox = wc.getLastWebPreferences().sandbox ?? null
+  r.amType = await js(`typeof window.am`)
+  r.amKeys = await js(`Object.keys(window.am ?? {}).sort()`)
+  r.listDirs = await js(`window.am.listDirs()`)
+  r.listSessions = await js(`window.am.listSessions()`)
+  r.appMenu = Menu.getApplicationMenu() === null ? null : 'present'
+  await js(`(() => {
+    window.__smokeMark = 1
+    window.__keys = []
+    document.addEventListener('keydown', (e) => __keys.push((e.ctrlKey ? 'C-' : '') + (e.shiftKey ? 'S-' : '') + e.key), true)
+    return 0
+  })()`)
+  const zoom = wc.getZoomFactor()
+  key('R', ['control'])
+  key('W', ['control'])
+  key('-', ['control'])
+  key('=', ['control', 'shift'])
+  key('Plus', ['control'])
+  key('I', ['control', 'shift'])
+  await sleep(1000)
+  r.keysSeen = await js(`window.__keys`)
+  r.pageNotReloaded = await js(`window.__smokeMark === 1`)
+  r.zoomUnchanged = wc.getZoomFactor() === zoom
+  r.windowOpen = !win.isDestroyed()
+  r.devtoolsAfterCtrlShiftI = wc.isDevToolsOpened()
+  key('F12')
+  await sleep(1500)
+  r.devtoolsAfterF12 = wc.isDevToolsOpened()
+  if (r.devtoolsAfterF12) wc.closeDevTools()
+  await sleep(500)
+  r.shot = await shoot('smoke')
+  const failed = []
+  if (r.amType !== 'object') failed.push('window.am missing')
+  if (!Array.isArray(r.listDirs) || r.listDirs.length !== 2) failed.push('listDirs')
+  if (!Array.isArray(r.listSessions)) failed.push('listSessions')
+  if (r.appMenu) failed.push('application menu present')
+  if (r.keysSeen.length < 6) failed.push('keys did not all reach the page')
+  if (!r.pageNotReloaded) failed.push('page reloaded')
+  if (!r.zoomUnchanged) failed.push('zoom changed')
+  if (!r.windowOpen) failed.push('window closed')
+  if (r.devtoolsAfterCtrlShiftI) failed.push('Ctrl+Shift+I opened devtools')
+  if (!r.devtoolsAfterF12) failed.push('F12 did not open devtools')
+  if (failed.length) throw new Error(`smoke failed: ${failed.join(', ')}`)
+}
 
 /** History direction 1: a plain-terminal Claude session in beta, before the app touches beta. */
 steps.historyPlain = async (r) => {
@@ -1355,6 +1409,7 @@ steps.closeOne = async (r) => {
 // Runner
 // ---------------------------------------------------------------------------------------------
 const ORDER = [
+  'smoke',
   'historyPlain',
   'launchAlpha',
   'transcript',
@@ -1372,10 +1427,12 @@ const ORDER = [
   'closeOne'
 ]
 // Run only when named in --steps: the full run already checks history through historyResumePlain.
-const OPTIONAL = ['transcript']
-const wanted = argSteps
-  ? argSteps.slice('--steps='.length).split(',')
-  : ORDER.filter((n) => !OPTIONAL.includes(n))
+const OPTIONAL = ['smoke', 'transcript']
+const wanted = smoke
+  ? ['smoke']
+  : argSteps
+    ? argSteps.slice('--steps='.length).split(',')
+    : ORDER.filter((n) => !OPTIONAL.includes(n))
 
 async function main() {
   results.settingsBefore = hashFiles(SETTINGS_FILES)
@@ -1384,15 +1441,20 @@ async function main() {
   results.baselineShellCount = baselineShellKeys.length
   require(path.join(root, 'out/main/index.js'))
   await app.whenReady()
-  // Save the user's clipboard text first (and to disk, so a crashed run can be restored by the next).
+  // Only the inputs step uses the clipboard. Then save the user's clipboard text first (and to
+  // disk, so a crashed run can be restored by the next).
+  const usesClipboard = wanted.includes('inputs')
   const backup = path.join(outDir, 'clipboard-backup.txt')
-  if (fs.existsSync(backup)) {
-    await clipboard.writeText(fs.readFileSync(backup, 'utf8'))
-    note('restored clipboard text left by a previous crashed run')
+  let clipText = ''
+  if (usesClipboard) {
+    if (fs.existsSync(backup)) {
+      await clipboard.writeText(fs.readFileSync(backup, 'utf8'))
+      note('restored clipboard text left by a previous crashed run')
+    }
+    clipText = await clipboard.readText()
+    fs.writeFileSync(backup, clipText)
+    results.clipboardTextLengthAtStart = clipText.length
   }
-  const clipText = await clipboard.readText()
-  fs.writeFileSync(backup, clipText)
-  results.clipboardTextLengthAtStart = clipText.length
   const tracker = setInterval(() => void trackProcesses().catch(() => {}), 4000)
 
   try {
@@ -1435,9 +1497,11 @@ async function main() {
     results.writesCount = writes.length
     results.prompts = promptLog
     results.trackedProcesses = [...tracked.values()]
-    await clipboard.writeText(clipText)
-    results.clipboardRestored = (await clipboard.readText()) === clipText
-    if (results.clipboardRestored) fs.rmSync(backup, { force: true })
+    if (usesClipboard) {
+      await clipboard.writeText(clipText)
+      results.clipboardRestored = (await clipboard.readText()) === clipText
+      if (results.clipboardRestored) fs.rmSync(backup, { force: true })
+    }
     saveResults()
 
     const statePath = path.join(outDir, 'exit-state.json')
