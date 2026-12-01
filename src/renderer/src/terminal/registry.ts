@@ -1,4 +1,4 @@
-import { Terminal } from '@xterm/xterm'
+import { Terminal, type IDisposable } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
@@ -41,6 +41,7 @@ export function measureCell(): Size {
 }
 
 interface Entry {
+  id: SessionId
   term: Terminal
   fit: FitAddon
   wrapper: HTMLElement
@@ -48,6 +49,8 @@ interface Entry {
   interactive: boolean
   webgl: WebglAddon | null
   natural: Size
+  /** Pending one-shot refit after the next render (see loadWebgl). */
+  refitOnRender: IDisposable | null
 }
 
 const entries = new Map<SessionId, Entry>()
@@ -100,7 +103,47 @@ function loadWebgl(e: Entry): void {
     e.webgl = gl
   } catch {
     e.webgl = null // silently fall back to the DOM renderer
+    return
   }
+  // The WebGL renderer rounds the cell to whole device pixels (7 px where the DOM renderer
+  // uses 7.6), and its size is known only once it has rendered. A pane fitted with the DOM
+  // cell would leave a band of unused columns, so fit again after the next render.
+  refitAfterRender(e)
+}
+
+function refitAfterRender(e: Entry): void {
+  e.refitOnRender?.dispose()
+  const once = e.term.onRender(() => {
+    once.dispose()
+    if (e.refitOnRender !== once) return
+    e.refitOnRender = null
+    fitEntry(e, e.natural.width, e.natural.height)
+  })
+  e.refitOnRender = once
+}
+
+/**
+ * Size the terminal (and its pty) for a host of widthPx x heightPx. FitAddon.proposeDimensions is
+ * deliberately the primary path (it reads the real renderer metrics). measureCell/gridFor is only
+ * the pre-open fallback; measureCell is also the launch-size helper for callers with no terminal.
+ */
+function fitEntry(e: Entry, widthPx: number, heightPx: number): void {
+  e.natural = { width: widthPx, height: heightPx }
+  let dims: { cols: number; rows: number } | undefined
+  if (e.opened && e.wrapper.isConnected) {
+    e.wrapper.style.width = `${widthPx}px`
+    e.wrapper.style.height = `${heightPx}px`
+    try {
+      dims = e.fit.proposeDimensions()
+    } catch {
+      dims = undefined
+    }
+  }
+  if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) {
+    dims = colsRowsFor({ width: widthPx, height: heightPx })
+  }
+  if (dims.cols !== e.term.cols || dims.rows !== e.term.rows) e.term.resize(dims.cols, dims.rows)
+  window.am.resize(e.id, dims.cols, dims.rows)
 }
 
 export const terminals = {
@@ -121,13 +164,15 @@ export const terminals = {
     const wrapper = document.createElement('div')
     wrapper.style.cssText = 'width:100%;height:100%;overflow:hidden'
     const entry: Entry = {
+      id,
       term,
       fit,
       wrapper,
       opened: false,
       interactive: false,
       webgl: null,
-      natural: size ? { ...size } : { ...DEFAULT_SIZE }
+      natural: size ? { ...size } : { ...DEFAULT_SIZE },
+      refitOnRender: null
     }
     entries.set(id, entry)
 
@@ -178,26 +223,7 @@ export const terminals = {
 
   fitTo(id: SessionId, widthPx: number, heightPx: number): void {
     const e = entries.get(id)
-    if (!e) return
-    e.natural = { width: widthPx, height: heightPx }
-    // FitAddon.proposeDimensions is deliberately the primary path (it reads the real renderer
-    // metrics). measureCell/gridFor is only the pre-open fallback; measureCell is also the
-    // launch-size helper for callers that have no terminal yet.
-    let dims: { cols: number; rows: number } | undefined
-    if (e.opened && e.wrapper.isConnected) {
-      e.wrapper.style.width = `${widthPx}px`
-      e.wrapper.style.height = `${heightPx}px`
-      try {
-        dims = e.fit.proposeDimensions()
-      } catch {
-        dims = undefined
-      }
-    }
-    if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) {
-      dims = colsRowsFor({ width: widthPx, height: heightPx })
-    }
-    if (dims.cols !== e.term.cols || dims.rows !== e.term.rows) e.term.resize(dims.cols, dims.rows)
-    window.am.resize(id, dims.cols, dims.rows)
+    if (e) fitEntry(e, widthPx, heightPx)
   },
 
   naturalSize(id: SessionId): Size {
@@ -214,6 +240,7 @@ export const terminals = {
     router.dispose(id) // late pty data for this id is discarded, not buffered
     const e = entries.get(id)
     if (!e) return
+    e.refitOnRender?.dispose()
     disposeWebgl(e)
     e.term.dispose()
     e.wrapper.remove()
