@@ -1,0 +1,273 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { SessionManager, type PtyLike } from './sessionManager'
+import { QUIET_MS } from '@shared/status'
+import { SESSION_ENV, SECRET_ENV } from './adapters/claude'
+import type { AgentAdapter } from './adapters/types'
+import type { SessionInfo } from '@shared/types'
+
+class FakePty implements PtyLike {
+  pid = 4242
+  dataCb: (d: string) => void = () => {}
+  exitCb: () => void = () => {}
+  written: string[] = []
+  resized: [number, number][] = []
+  killed = false
+  onData(cb: (d: string) => void) {
+    this.dataCb = cb
+  }
+  onExit(cb: () => void) {
+    this.exitCb = cb
+  }
+  write(d: string) {
+    this.written.push(d)
+  }
+  resize(c: number, r: number) {
+    this.resized.push([c, r])
+  }
+  kill() {
+    this.killed = true
+  }
+}
+
+const dir = { id: 'd1', name: 'proj', path: 'C:\\code\\proj' }
+
+function setup(opts: { reportsStatus?: boolean; baseEnv?: Record<string, string> } = {}) {
+  let t = 1000
+  const ptys: FakePty[] = []
+  const calls: { file: string; args: string[]; opts: any }[] = []
+  const events: string[] = []
+  const updates: SessionInfo[] = []
+  const adapter: AgentAdapter = {
+    id: 'claude',
+    label: 'Claude Code',
+    reportsStatus: opts.reportsStatus ?? false,
+    prepare() {},
+    command: (m) => `claude-${m}`
+  }
+  const deps = {
+    ptyFactory: vi.fn((file: string, args: string[], o: any) => {
+      calls.push({ file, args, opts: o })
+      const p = new FakePty()
+      ptys.push(p)
+      return p
+    }),
+    shell: { file: 'pwsh.exe', baseArgs: ['-NoLogo', '-Command'] },
+    adapter,
+    secret: 'sek',
+    baseEnv: opts.baseEnv ?? { PATH: 'x' },
+    now: () => t,
+    dirExists: vi.fn(() => true),
+    killTree: vi.fn(async (_pid: number) => {
+      events.push('kill')
+    }),
+    emitData: vi.fn(),
+    emitUpdated: vi.fn((i: SessionInfo) => {
+      updates.push(i)
+    }),
+    emitRemoved: vi.fn(() => {
+      events.push('removed')
+    })
+  }
+  const m = new SessionManager(deps)
+  return {
+    m,
+    deps,
+    ptys,
+    calls,
+    events,
+    updates,
+    advance: (ms: number) => {
+      t += ms
+    }
+  }
+}
+
+describe('SessionManager', () => {
+  let c: ReturnType<typeof setup>
+  beforeEach(() => {
+    c = setup()
+  })
+
+  it('launch spawns the shell with the adapter command, cwd and both env vars', () => {
+    const info = c.m.launch(dir, 'continue', 100, 30)
+    expect(c.calls[0].file).toBe('pwsh.exe')
+    expect(c.calls[0].args).toEqual(['-NoLogo', '-Command', 'claude-continue'])
+    expect(c.calls[0].opts.cwd).toBe(dir.path)
+    expect(c.calls[0].opts.cols).toBe(100)
+    expect(c.calls[0].opts.rows).toBe(30)
+    expect(c.calls[0].opts.env).toEqual({ PATH: 'x', [SESSION_ENV]: info.id, [SECRET_ENV]: 'sek' })
+    expect(info).toMatchObject({
+      dirName: 'proj',
+      dirPath: dir.path,
+      agentId: 'claude',
+      agentLabel: 'Claude Code',
+      status: 'idle',
+      statusSince: 1000,
+      ended: false
+    })
+  })
+
+  it('launch does not include CLAUDE_CONFIG_DIR unless baseEnv already had it', () => {
+    c.m.launch(dir, 'new', 80, 24)
+    expect('CLAUDE_CONFIG_DIR' in c.calls[0].opts.env).toBe(false)
+    const c2 = setup({ baseEnv: { CLAUDE_CONFIG_DIR: 'Z' } })
+    c2.m.launch(dir, 'new', 80, 24)
+    expect(c2.calls[0].opts.env.CLAUDE_CONFIG_DIR).toBe('Z')
+  })
+
+  it('launch throws "Directory not found: <path>" and creates nothing when dirExists is false', () => {
+    c.deps.dirExists.mockReturnValue(false)
+    expect(() => c.m.launch(dir, 'new', 80, 24)).toThrow(`Directory not found: ${dir.path}`)
+    expect(c.ptys).toHaveLength(0)
+    expect(c.m.list()).toEqual([])
+  })
+
+  it('pty data is forwarded through emitData and feeds an output event', () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.ptys[0].dataCb('hello')
+    expect(c.deps.emitData).toHaveBeenCalledWith(id, 'hello')
+    expect(c.m.list()[0].status).toBe('working')
+    expect(c.updates).toHaveLength(1)
+  })
+
+  it('startup output does not change status for an adapter that reports status', () => {
+    const r = setup({ reportsStatus: true })
+    r.m.launch(dir, 'new', 80, 24)
+    r.ptys[0].dataCb('banner')
+    expect(r.m.list()[0].status).toBe('idle')
+    expect(r.updates).toHaveLength(0)
+  })
+
+  it('handleHook Stop moves the session to finished and emits one update', () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.advance(10)
+    c.m.handleHook({ sessionId: id, name: 'Stop' })
+    expect(c.m.list()[0]).toMatchObject({ status: 'finished', statusSince: 1010 })
+    expect(c.updates).toHaveLength(1)
+    expect(c.updates[0].status).toBe('finished')
+  })
+
+  it('handleHook for an unknown session id is ignored', () => {
+    c.m.handleHook({ sessionId: 'nope', name: 'Stop' })
+    expect(c.updates).toHaveLength(0)
+  })
+
+  it('focused() turns finished into idle', () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.m.handleHook({ sessionId: id, name: 'Stop' })
+    c.m.focused(id)
+    expect(c.m.list()[0].status).toBe('idle')
+  })
+
+  it('tick() turns a silent working session into waiting after QUIET_MS', () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.m.handleHook({ sessionId: id, name: 'UserPromptSubmit' })
+    c.advance(QUIET_MS)
+    c.m.tick()
+    expect(c.m.list()[0].status).toBe('waiting')
+  })
+
+  it('no emitUpdated when a tick changes nothing', () => {
+    c.m.launch(dir, 'new', 80, 24)
+    c.m.tick()
+    expect(c.updates).toHaveLength(0)
+  })
+
+  it('pty exit marks ended: true and keeps the session in list()', () => {
+    c.m.launch(dir, 'new', 80, 24)
+    c.ptys[0].exitCb()
+    expect(c.m.list()).toHaveLength(1)
+    expect(c.m.list()[0]).toMatchObject({ ended: true, status: 'idle' })
+    expect(c.updates.at(-1)).toMatchObject({ ended: true, status: 'idle' })
+  })
+
+  it('hooks and ticks after exit are ignored', () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.ptys[0].exitCb()
+    const n = c.updates.length
+    c.m.handleHook({ sessionId: id, name: 'UserPromptSubmit' })
+    c.advance(QUIET_MS)
+    c.m.tick()
+    expect(c.updates).toHaveLength(n)
+    expect(c.m.list()[0].status).toBe('idle')
+  })
+
+  it('close() on a live session calls killTree(pid), then emitRemoved', async () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    await c.m.close(id)
+    expect(c.deps.killTree).toHaveBeenCalledWith(4242)
+    expect(c.events).toEqual(['kill', 'removed'])
+    expect(c.m.list()).toEqual([])
+  })
+
+  it('close() still removes the session when killTree rejects', async () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.deps.killTree.mockRejectedValueOnce(new Error('boom'))
+    await expect(c.m.close(id)).rejects.toThrow('boom')
+    expect(c.events).toEqual(['removed'])
+    expect(c.m.list()).toEqual([])
+  })
+
+  it('close() on an ended session only removes it', async () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.ptys[0].exitCb()
+    c.updates.length = 0
+    await c.m.close(id)
+    expect(c.deps.killTree).not.toHaveBeenCalled()
+    expect(c.events).toEqual(['removed'])
+  })
+
+  it('pty exit during close does not emit an update for the removed session', async () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.deps.killTree.mockImplementationOnce(async () => {
+      c.ptys[0].exitCb()
+    })
+    await c.m.close(id)
+    expect(c.updates).toHaveLength(0)
+  })
+
+  it('closeAll closes every session even when one killTree rejects, with one console.error', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    c.m.launch(dir, 'new', 80, 24)
+    c.m.launch(dir, 'new', 80, 24)
+    c.m.launch(dir, 'new', 80, 24)
+    c.deps.killTree.mockRejectedValueOnce(new Error('boom'))
+    await expect(c.m.closeAll()).resolves.toBeUndefined()
+    expect(c.m.list()).toEqual([])
+    expect(c.deps.emitRemoved).toHaveBeenCalledTimes(3)
+    expect(err).toHaveBeenCalledTimes(1)
+    err.mockRestore()
+  })
+
+  it('hasBusy() is true for working or waiting, false when all idle/finished/ended', () => {
+    const a = c.m.launch(dir, 'new', 80, 24)
+    const b = c.m.launch(dir, 'new', 80, 24)
+    expect(c.m.hasBusy()).toBe(false)
+    c.m.handleHook({ sessionId: a.id, name: 'UserPromptSubmit' })
+    expect(c.m.isBusy(a.id)).toBe(true)
+    expect(c.m.hasBusy()).toBe(true)
+    c.m.handleHook({ sessionId: a.id, name: 'PermissionRequest' })
+    expect(c.m.hasBusy()).toBe(true)
+    c.m.handleHook({ sessionId: a.id, name: 'Stop' })
+    expect(c.m.hasBusy()).toBe(false)
+    c.m.handleHook({ sessionId: b.id, name: 'UserPromptSubmit' })
+    c.ptys[1].exitCb()
+    expect(c.m.isBusy(b.id)).toBe(false)
+    expect(c.m.hasBusy()).toBe(false)
+  })
+
+  it('write and resize on an ended or unknown session are no-ops', () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.m.write(id, 'a')
+    c.m.resize(id, 90, 20)
+    expect(c.ptys[0].written).toEqual(['a'])
+    expect(c.ptys[0].resized).toEqual([[90, 20]])
+    c.ptys[0].exitCb()
+    c.m.write(id, 'b')
+    c.m.resize(id, 1, 1)
+    c.m.write('nope', 'c')
+    c.m.resize('nope', 1, 1)
+    expect(c.ptys[0].written).toEqual(['a'])
+    expect(c.ptys[0].resized).toHaveLength(1)
+  })
+})
