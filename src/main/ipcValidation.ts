@@ -1,13 +1,10 @@
 import fs from 'fs'
 import path from 'path'
 import type { DirEntry, LaunchMode } from '@shared/types'
+import { isDirEntry } from '@shared/validate'
 
 export function isPositiveInt(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v > 0
-}
-
-export function isNonEmptyString(v: unknown): v is string {
-  return typeof v === 'string' && v.length > 0
 }
 
 export function isLaunchMode(v: unknown): v is LaunchMode {
@@ -15,17 +12,7 @@ export function isLaunchMode(v: unknown): v is LaunchMode {
 }
 
 export function isDirEntryList(v: unknown): v is DirEntry[] {
-  return (
-    Array.isArray(v) &&
-    v.every(
-      (e) =>
-        typeof e === 'object' &&
-        e !== null &&
-        isNonEmptyString((e as DirEntry).id) &&
-        isNonEmptyString((e as DirEntry).name) &&
-        isNonEmptyString((e as DirEntry).path)
-    )
-  )
+  return Array.isArray(v) && v.every(isDirEntry)
 }
 
 /** Only http and https URLs may be opened in the user's browser. */

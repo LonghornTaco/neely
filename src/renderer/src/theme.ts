@@ -18,14 +18,19 @@ export interface StatusLook {
   pulse: boolean
 }
 
+/** The status a session is drawn and counted as: an ended session is idle. */
+export function displayStatus(s: Pick<SessionInfo, 'status' | 'ended'>): Status {
+  return s.ended ? 'idle' : s.status
+}
+
 /** How a session's status is drawn. An ended session reads "Ended" and looks idle. */
 export function statusLook(s: Pick<SessionInfo, 'status' | 'ended'>): StatusLook {
-  if (s.ended) return { label: 'Ended', color: STATUS.idle.color, glow: false, pulse: false }
+  const st = displayStatus(s)
   return {
-    label: STATUS[s.status].label,
-    color: STATUS[s.status].color,
-    glow: s.status !== 'idle',
-    pulse: s.status === 'working'
+    label: s.ended ? 'Ended' : STATUS[st].label,
+    color: STATUS[st].color,
+    glow: st !== 'idle',
+    pulse: st === 'working'
   }
 }
 

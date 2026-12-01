@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, dialog, Menu } from 'electron'
+import { app, shell, BrowserWindow, Menu } from 'electron'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import { join } from 'path'
@@ -6,6 +6,7 @@ import { electronApp, is } from '@electron-toolkit/utils'
 import { IPC } from '@shared/types'
 import icon from '../../resources/icon.png?asset'
 import { createClaudeAdapter } from './adapters/claude'
+import { confirmBusy } from './dialogs'
 import { startHookServer } from './hookServer'
 import { registerIpc, sendToRenderer } from './ipc'
 import { existsOnPath, isAllowedExternalUrl } from './ipcValidation'
@@ -47,19 +48,12 @@ function createWindow(): BrowserWindow {
     if (shuttingDown || !manager?.hasBusy()) return
     const busy = manager.list().filter((s) => manager?.isBusy(s.id)).length
     e.preventDefault()
-    void dialog
-      .showMessageBox(win, {
-        type: 'warning',
-        message: `${busy} session${busy === 1 ? ' is' : 's are'} still busy. Quit and end them?`,
-        buttons: ['Quit', 'Cancel'],
-        defaultId: 1,
-        cancelId: 1
-      })
-      .then((r) => {
-        if (r.response !== 0) return
-        shuttingDown = true
-        app.quit()
-      })
+    const message = `${busy} session${busy === 1 ? ' is' : 's are'} still busy. Quit and end them?`
+    void confirmBusy(win, message, 'Quit').then((quit) => {
+      if (!quit) return
+      shuttingDown = true
+      app.quit()
+    })
   })
 
   // No app shortcuts reach past the terminal: Ctrl+R, Ctrl+W and the zoom keys belong to xterm.

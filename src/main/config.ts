@@ -1,18 +1,9 @@
 import fs from 'fs'
 import path from 'path'
 import type { DirEntry } from '@shared/types'
+import { isDirEntry } from '@shared/validate'
 
 const FILE = 'config.json'
-
-function isNonEmptyString(v: unknown): v is string {
-  return typeof v === 'string' && v.length > 0
-}
-
-function isDirEntry(v: unknown): v is DirEntry {
-  if (typeof v !== 'object' || v === null) return false
-  const e = v as Record<string, unknown>
-  return isNonEmptyString(e.id) && isNonEmptyString(e.name) && isNonEmptyString(e.path)
-}
 
 export function loadDirs(configDir: string): DirEntry[] {
   const file = path.join(configDir, FILE)

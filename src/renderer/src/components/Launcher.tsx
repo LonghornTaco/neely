@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { DirEntry, LaunchMode } from '@shared/types'
 import { addDir, removeDir, renameDir } from '@shared/dirs'
 import { useStore } from '../store'
+import { XIcon } from './XIcon'
 
 const FOLDER_ICON = (
   <svg
@@ -106,18 +107,7 @@ function EditRow({ dir }: { dir: DirEntry }): React.JSX.Element {
         title={`Remove ${dir.name}`}
         onClick={() => saveDirs(removeDir(useStore.getState().dirs, dir.id))}
       >
-        <svg
-          aria-hidden="true"
-          width="12"
-          height="12"
-          viewBox="0 0 12 12"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        >
-          <path d="M2 2l8 8M10 2l-8 8" />
-        </svg>
+        <XIcon size={12} />
       </button>
     </div>
   )

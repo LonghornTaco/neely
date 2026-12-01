@@ -2,13 +2,9 @@ import { BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { IPC, type DirEntry, type SessionInfo } from '@shared/types'
 import { loadDirs, saveDirs } from './config'
 import type { SessionManager } from './sessionManager'
-import {
-  isAllowedExternalUrl,
-  isDirEntryList,
-  isLaunchMode,
-  isNonEmptyString,
-  isPositiveInt
-} from './ipcValidation'
+import { isNonEmptyString } from '@shared/validate'
+import { confirmBusy } from './dialogs'
+import { isAllowedExternalUrl, isDirEntryList, isLaunchMode, isPositiveInt } from './ipcValidation'
 
 type LaunchResult = { ok: true; session: SessionInfo } | { ok: false; error: string }
 
@@ -76,18 +72,11 @@ export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
 
   ipcMain.handle(IPC.close, async (_e, id: unknown): Promise<boolean> => {
     if (!isNonEmptyString(id)) throw new Error('Invalid session id')
-    if (manager.isBusy(id)) {
-      const win = getWindow()
-      const opts = {
-        type: 'warning' as const,
-        message: 'This session is still busy. Close it anyway?',
-        buttons: ['Close', 'Cancel'],
-        defaultId: 1,
-        cancelId: 1
-      }
-      const r = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
-      if (r.response !== 0) return false
-    }
+    if (
+      manager.isBusy(id) &&
+      !(await confirmBusy(getWindow(), 'This session is still busy. Close it anyway?', 'Close'))
+    )
+      return false
     try {
       await manager.close(id)
     } catch (err) {

@@ -1,5 +1,16 @@
 import { describe, it, expect } from 'vitest'
-import { ringFor, statusLook } from './theme'
+import { displayStatus, ringFor, statusLook } from './theme'
+
+describe('displayStatus', () => {
+  it('an ended session counts as idle', () => {
+    expect(displayStatus({ status: 'working', ended: true })).toBe('idle')
+    expect(displayStatus({ status: 'waiting', ended: true })).toBe('idle')
+  })
+  it('a live session keeps its status', () => {
+    for (const st of ['idle', 'working', 'waiting', 'finished'] as const)
+      expect(displayStatus({ status: st, ended: false })).toBe(st)
+  })
+})
 
 describe('statusLook', () => {
   it('ended reads Ended and looks idle', () => {
