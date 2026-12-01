@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, Menu } from 'electron'
+import { app, shell, BrowserWindow, dialog, Menu } from 'electron'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import { join } from 'path'
@@ -13,6 +13,7 @@ import { existsOnPath, isAllowedExternalUrl } from './ipcValidation'
 import { createPtyFactory, killProcessTree } from './pty'
 import { SessionManager } from './sessionManager'
 import { isDevToolsToggle } from './shortcuts'
+import { settleWithin, SHUTDOWN_TIMEOUT_MS } from './shutdown'
 import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
 
@@ -36,7 +37,7 @@ function createWindow(): BrowserWindow {
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false
     }
@@ -115,19 +116,21 @@ app.whenReady().then(async () => {
   // The default menu binds Ctrl+R (reload), Ctrl+W (close) and zoom keys; the terminal needs them.
   Menu.setApplicationMenu(null)
 
-  await startBackend()
+  try {
+    await startBackend()
+  } catch (err) {
+    // No window yet: without this the app would keep running with nothing on screen.
+    console.error('startup failed', err)
+    dialog.showErrorBox(
+      'Agent Manager could not start',
+      err instanceof Error ? err.message : String(err)
+    )
+    app.quit()
+    return
+  }
   mainWindow = createWindow()
   mainWindow.on('closed', () => {
     mainWindow = null
-  })
-
-  app.on('activate', function () {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createWindow()
-      mainWindow.on('closed', () => {
-        mainWindow = null
-      })
-    }
   })
 })
 
@@ -149,14 +152,17 @@ app.on('before-quit', (e) => {
   const server = hookServer
   manager = null
   hookServer = null
-  void (async () => {
+  const shutdown = (async () => {
     try {
       await m?.closeAll()
       await server?.close()
     } catch (err) {
       console.error('shutdown failed', err)
-    } finally {
-      app.quit()
     }
   })()
+  // Quit even if a session or the server never finishes closing.
+  void settleWithin(shutdown, SHUTDOWN_TIMEOUT_MS).then((inTime) => {
+    if (!inTime) console.error(`shutdown did not finish within ${SHUTDOWN_TIMEOUT_MS} ms; quitting`)
+    app.quit()
+  })
 })

@@ -564,6 +564,10 @@ steps.smoke = async (r) => {
   r.amKeys = await js(`Object.keys(window.am ?? {}).sort()`)
   r.listDirs = await js(`window.am.listDirs()`)
   r.listSessions = await js(`window.am.listSessions()`)
+  // webUtils must be available to the (sandboxed) preload: a File not on disk gives an empty path
+  r.pathForFile = await js(
+    `(() => { try { return window.am.pathForFile(new File([], "x.txt")) } catch (e) { return "threw: " + e } })()`
+  )
   r.appMenu = Menu.getApplicationMenu() === null ? null : 'present'
   await js(`(() => {
     window.__smokeMark = 1
@@ -594,6 +598,7 @@ steps.smoke = async (r) => {
   if (r.amType !== 'object') failed.push('window.am missing')
   if (!Array.isArray(r.listDirs) || r.listDirs.length !== 2) failed.push('listDirs')
   if (!Array.isArray(r.listSessions)) failed.push('listSessions')
+  if (r.pathForFile !== '') failed.push(`pathForFile: ${r.pathForFile}`)
   if (r.appMenu) failed.push('application menu present')
   if (r.keysSeen.length < 6) failed.push('keys did not all reach the page')
   if (!r.pageNotReloaded) failed.push('page reloaded')
