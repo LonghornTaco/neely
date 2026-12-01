@@ -21,6 +21,13 @@ describe('config', () => {
     expect(loadDirs(dir)).toEqual([])
   })
 
+  it('throws on a read error other than a missing file, and leaves the file alone', () => {
+    fs.mkdirSync(file()) // a directory where the file should be: EISDIR, not ENOENT
+    expect(() => loadDirs(dir)).toThrow()
+    expect(fs.statSync(file()).isDirectory()).toBe(true)
+    expect(fs.existsSync(file() + '.bad')).toBe(false)
+  })
+
   it('round-trips saved entries', () => {
     saveDirs(dir, [a, b])
     expect(loadDirs(dir)).toEqual([a, b])

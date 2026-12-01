@@ -10,8 +10,11 @@ export function loadDirs(configDir: string): DirEntry[] {
   let text: string
   try {
     text = fs.readFileSync(file, 'utf8')
-  } catch {
-    return []
+  } catch (err) {
+    // Only a missing file means "no config yet". Any other read error must not look like an
+    // empty list, or the next save would overwrite a file that is merely unreadable right now.
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw err
   }
   try {
     const parsed: unknown = JSON.parse(text)

@@ -51,9 +51,9 @@ export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
         !isTerminalDim(rows)
       )
         return { ok: false, error: 'Invalid launch request' }
-      const dir: DirEntry | undefined = loadDirs(configDir).find((d) => d.id === dirId)
-      if (!dir) return { ok: false, error: `Unknown directory: ${dirId}` }
       try {
+        const dir: DirEntry | undefined = loadDirs(configDir).find((d) => d.id === dirId)
+        if (!dir) return { ok: false, error: `Unknown directory: ${dirId}` }
         return { ok: true, session: manager.launch(dir, mode, cols, rows) }
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }

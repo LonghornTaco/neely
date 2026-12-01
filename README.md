@@ -58,7 +58,9 @@ by hand only if `e2e/after-exit.json` does not appear.
 
 - `config.json`: the launcher's directory list (`{ "version": 1, "directories": [{ id, name, path }] }`).
   Edit it in the app (plus button, "Edit directory list..."). A file that cannot be parsed is
-  renamed to `config.json.bad` and the list starts empty.
+  renamed to `config.json.bad` and the list starts empty. A file that exists but cannot be read
+  (locked, no permission) is left alone: the app shows the error and saves no changes to the
+  list until a later read (opening the launcher retries) succeeds.
 - `claude-hooks.json`: generated at every app start; passed to each session as
   `claude --settings <file>`. Do not edit it.
 

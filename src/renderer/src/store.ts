@@ -11,6 +11,8 @@ interface Store {
   order: SessionId[]
   layout: Layout
   dirs: DirEntry[]
+  /** false until the directory list has been read once; saving is refused until then */
+  dirsLoaded: boolean
   launcherOpen: boolean
   error: string | null
   /** The stage (below the toolbar) in px; geometry is computed against it. */
@@ -24,7 +26,9 @@ interface Store {
   setArea(area: Area): void
   setLauncherOpen(open: boolean): void
   setError(error: string | null): void
-  /** Replace the directory list and persist it. */
+  /** Read the directory list from main; on failure show the error and keep dirsLoaded false. */
+  loadDirs(): Promise<void>
+  /** Replace the directory list and persist it. Refused while the list could not be read. */
   saveDirs(dirs: DirEntry[]): void
   /** Start a session in a saved directory; on success it opens focused, on failure shows the error. */
   launch(dirId: string, mode: LaunchMode): Promise<void>
@@ -41,6 +45,7 @@ export const useStore = create<Store>()((set, get) => ({
   order: [],
   layout: initialLayout,
   dirs: [],
+  dirsLoaded: false,
   launcherOpen: false,
   error: null,
   area: initialArea(),
@@ -83,10 +88,32 @@ export const useStore = create<Store>()((set, get) => ({
     if (cur.w !== area.w || cur.h !== area.h) set({ area })
   },
 
-  setLauncherOpen: (open) => set({ launcherOpen: open }),
+  setLauncherOpen: (open) => {
+    set({ launcherOpen: open })
+    // the list could not be read earlier: try again when the user opens the launcher
+    if (open && !get().dirsLoaded) void get().loadDirs()
+  },
   setError: (error) => set({ error }),
 
+  loadDirs: async () => {
+    try {
+      const dirs = await window.am.listDirs()
+      set({ dirs, dirsLoaded: true })
+    } catch (e) {
+      // close the launcher so the banner and its dismiss button are not covered
+      set({ error: `Could not read the directory list: ${String(e)}`, launcherOpen: false })
+    }
+  },
+
   saveDirs: (dirs) => {
+    if (!get().dirsLoaded) {
+      // never write over a config file that exists but could not be read
+      set({
+        error: 'The directory list could not be read, so changes are not saved.',
+        launcherOpen: false
+      })
+      return
+    }
     set({ dirs })
     window.am
       .saveDirs(dirs)
@@ -128,7 +155,7 @@ export function initStore(): () => void {
   const offUpdated = window.am.onUpdated((info) => addSession(info))
   const offRemoved = window.am.onRemoved((id) => removeSession(id))
   void window.am.listSessions().then((list) => list.forEach((info) => addSession(info)))
-  void window.am.listDirs().then((dirs) => useStore.setState({ dirs }))
+  void useStore.getState().loadDirs()
   return () => {
     offUpdated()
     offRemoved()
