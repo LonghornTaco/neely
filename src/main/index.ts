@@ -1,8 +1,8 @@
-import { app, shell, BrowserWindow, dialog } from 'electron'
+import { app, shell, BrowserWindow, dialog, Menu } from 'electron'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import { join } from 'path'
-import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { electronApp, is } from '@electron-toolkit/utils'
 import { IPC } from '@shared/types'
 import icon from '../../resources/icon.png?asset'
 import { createClaudeAdapter } from './adapters/claude'
@@ -11,6 +11,7 @@ import { registerIpc, sendToRenderer } from './ipc'
 import { existsOnPath, isAllowedExternalUrl } from './ipcValidation'
 import { createPtyFactory, killProcessTree } from './pty'
 import { SessionManager } from './sessionManager'
+import { isDevToolsToggle } from './shortcuts'
 import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
 
@@ -61,6 +62,15 @@ function createWindow(): BrowserWindow {
       })
   })
 
+  // No app shortcuts reach past the terminal: Ctrl+R, Ctrl+W and the zoom keys belong to xterm.
+  // In development only, F12 toggles devtools.
+  if (!app.isPackaged)
+    win.webContents.on('before-input-event', (e, input) => {
+      if (!isDevToolsToggle(input)) return
+      e.preventDefault()
+      win.webContents.toggleDevTools()
+    })
+
   win.webContents.setWindowOpenHandler((details) => {
     if (isAllowedExternalUrl(details.url)) void shell.openExternal(details.url)
     return { action: 'deny' }
@@ -108,10 +118,8 @@ async function startBackend(): Promise<void> {
 
 app.whenReady().then(async () => {
   electronApp.setAppUserModelId('com.agentmanager')
-
-  app.on('browser-window-created', (_, window) => {
-    optimizer.watchWindowShortcuts(window)
-  })
+  // The default menu binds Ctrl+R (reload), Ctrl+W (close) and zoom keys; the terminal needs them.
+  Menu.setApplicationMenu(null)
 
   await startBackend()
   mainWindow = createWindow()
