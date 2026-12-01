@@ -3,6 +3,7 @@ import { initialLayout, reduceLayout, type Layout, type LayoutAction } from '@sh
 import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
 import { colsRowsFor, terminals } from './terminal/registry'
 import { paneInnerSize, TITLE_BAR_H, TOOLBAR_H, type Area } from './geometry'
+import { singleFlight } from './singleFlight'
 
 type Size = { width: number; height: number }
 
@@ -30,7 +31,10 @@ interface Store {
   loadDirs(): Promise<void>
   /** Replace the directory list and persist it. Refused while the list could not be read. */
   saveDirs(dirs: DirEntry[]): void
-  /** Start a session in a saved directory; on success it opens focused, on failure shows the error. */
+  /**
+   * Start a session in a saved directory; on success it opens focused, on failure shows the error.
+   * Ignored while another launch is pending.
+   */
   launch(dirId: string, mode: LaunchMode): Promise<void>
   /** Fit a terminal (and its pty) to a pane's inner size. No-op when already that size. */
   fitPane(id: SessionId, width: number, height: number): void
@@ -120,7 +124,8 @@ export const useStore = create<Store>()((set, get) => ({
       .catch((e: unknown) => set({ error: `Could not save the directory list: ${String(e)}` }))
   },
 
-  launch: async (dirId, mode) => {
+  // a second click while a launch is still pending is ignored, so one click makes one session
+  launch: singleFlight(async (dirId, mode) => {
     const { cols, rows } = colsRowsFor(paneInnerSize('full', get().area))
     let result: Awaited<ReturnType<typeof window.am.launch>>
     try {
@@ -137,7 +142,7 @@ export const useStore = create<Store>()((set, get) => ({
     get().addSession(result.session)
     set({ launcherOpen: false, error: null })
     get().dispatchLayout({ type: 'pick', id: result.session.id })
-  },
+  }),
 
   fitPane: (id, width, height) => {
     const w = Math.floor(width)
