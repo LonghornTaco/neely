@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { createPtyFactory, killProcessTree } from './pty'
 import { SessionManager } from './sessionManager'
 import { resolveShell } from './shell'
-import { definedEnv, existsOnPath } from './ipcValidation'
+import { existsOnPath } from './ipcValidation'
+import { definedEnv } from './sessionEnv'
 import type { AgentAdapter } from './adapters/types'
 
 function pidAlive(pid: number): boolean {

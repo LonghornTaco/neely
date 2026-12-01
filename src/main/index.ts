@@ -8,9 +8,10 @@ import icon from '../../resources/icon.png?asset'
 import { createClaudeAdapter } from './adapters/claude'
 import { startHookServer } from './hookServer'
 import { registerIpc, sendToRenderer } from './ipc'
-import { definedEnv, existsOnPath, isAllowedExternalUrl } from './ipcValidation'
+import { existsOnPath, isAllowedExternalUrl } from './ipcValidation'
 import { createPtyFactory, killProcessTree } from './pty'
 import { SessionManager } from './sessionManager'
+import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
 
 let mainWindow: BrowserWindow | null = null
@@ -92,7 +93,7 @@ async function startBackend(): Promise<void> {
     shell: resolveShell((exe) => existsOnPath(exe, process.env.PATH)),
     adapter,
     secret,
-    baseEnv: definedEnv(process.env),
+    baseEnv: sessionBaseEnv(process.env),
     now: () => Date.now(),
     dirExists: (p) => fs.existsSync(p) && fs.statSync(p).isDirectory(),
     killTree: killProcessTree,

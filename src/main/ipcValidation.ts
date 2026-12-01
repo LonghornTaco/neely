@@ -60,10 +60,3 @@ export function existsOnPath(
     .filter((d) => d.length > 0)
     .some((d) => isFile(path.join(d, exe)))
 }
-
-/** process.env with undefined values dropped. */
-export function definedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(env)) if (v !== undefined) out[k] = v
-  return out
-}

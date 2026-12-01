@@ -1,7 +1,6 @@
 import path from 'path'
 import { describe, expect, it } from 'vitest'
 import {
-  definedEnv,
   existsOnPath,
   isAllowedExternalUrl,
   isDirEntryList,
@@ -70,11 +69,5 @@ describe('existsOnPath', () => {
   })
   it('default file check does not throw on missing dirs', () => {
     expect(existsOnPath('definitely-not-here.exe', 'C:\\nope-dir')).toBe(false)
-  })
-})
-
-describe('definedEnv', () => {
-  it('drops undefined values and keeps the rest', () => {
-    expect(definedEnv({ A: '1', B: undefined, C: '' })).toEqual({ A: '1', C: '' })
   })
 })

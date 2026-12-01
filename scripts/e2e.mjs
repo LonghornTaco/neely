@@ -18,11 +18,11 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = path.join(root, '.superpowers/sdd/2026-12-01-agent-manager-v1/e2e')
-const MAX_PROMPTS = 8
+const MAX_PROMPTS = 10 // 8 used by the v1 acceptance runs, 2 allowed for the final fix wave
 const claudeDir = path.join(os.homedir(), '.claude')
 const SETTINGS_FILES = ['settings.json', 'settings.local.json'].map((f) => path.join(claudeDir, f))
 const SHELL_NAMES = /^(claude|pwsh|powershell)(\.exe)?$/i
@@ -189,31 +189,19 @@ fs.writeFileSync(
 )
 app.setPath('userData', userData)
 
-// When this run is started from inside a Claude Code session, the environment carries that
-// session's markers (CLAUDECODE, CLAUDE_CODE_CHILD_SESSION, ...). Hosted sessions would inherit
-// them and run as child sessions with transcript saving off. Drop them so the app sees the
-// environment of a normal launch (Start menu, Explorer or a plain terminal).
-const INHERITED_SESSION_VARS = [
-  'CLAUDECODE',
-  'CLAUDE_CODE_CHILD_SESSION',
-  'CLAUDE_CODE_SESSION_ID',
-  'CLAUDE_CODE_BRIDGE_SESSION_ID',
-  'CLAUDE_CODE_SESSION_ATTENDED',
-  'CLAUDE_CODE_ENTRYPOINT',
-  'CLAUDE_CODE_EXECPATH',
-  'CLAUDE_CODE_MESSAGING_SOCKET',
-  'CLAUDE_CODE_MESSAGING_TOKEN',
-  'CLAUDE_PID',
-  'CLAUDE_EFFORT',
-  'AI_AGENT'
-]
-const strippedEnv = INHERITED_SESSION_VARS.filter((k) => k in process.env)
-for (const k of strippedEnv) delete process.env[k]
+// The app strips a parent Claude Code session's markers itself (src/main/sessionEnv.ts), so the
+// run does not: started from inside Claude Code, it exercises the app's own stripping. Record which
+// markers the app inherited. The plain-terminal stand-in below gets the same stripped environment a
+// normal Windows Terminal launch would have.
+const { SESSION_MARKER_VARS, sessionBaseEnv } = await import(
+  pathToFileURL(path.join(root, 'src/main/sessionEnv.ts')).href
+)
+const inheritedMarkers = SESSION_MARKER_VARS.filter((k) => k in process.env)
 
 const results = {
   startedAt: new Date().toISOString(),
   tempRoot,
-  strippedEnv,
+  inheritedMarkers,
   steps: {},
   notes: []
 }
@@ -543,6 +531,18 @@ async function atShellPrompt(id) {
   return /^PS [A-Z]:\\.*>\s*$/.test(lines[lines.length - 1] ?? '')
 }
 
+/** Claude Code's transcript folder for a project directory and its .jsonl files (read only). */
+function transcriptsFor(dir) {
+  const projects = path.join(claudeDir, 'projects')
+  const want = dir.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase()
+  const hit = fs.existsSync(projects)
+    ? fs.readdirSync(projects).find((n) => n.toLowerCase() === want)
+    : undefined
+  if (!hit) return { dir: null, files: [] }
+  const full = path.join(projects, hit)
+  return { dir: full, files: fs.readdirSync(full).filter((f) => f.endsWith('.jsonl')) }
+}
+
 const steps = {}
 let S = {} // shared ids
 
@@ -559,7 +559,7 @@ steps.historyPlain = async (r) => {
     cols: 120,
     rows: 32,
     cwd: dirs.beta,
-    env: process.env
+    env: sessionBaseEnv(process.env)
   })
   r.pid = p.pid
   mirrorOp({ id, cols: 120, rows: 32 })
@@ -632,6 +632,40 @@ steps.launchAlpha = async (r) => {
   r.statusReady = { ipc: lastStatus(id)?.status ?? 'idle (initial)', dom: await domStatus(id) }
   r.timeline = timelineFor(id)
   r.shotReady = await shoot('alpha-ready')
+}
+
+/**
+ * Hosted sessions keep their history even when the app inherited a parent Claude Code session's
+ * markers (the app strips them): one tiny prompt in alpha, then its transcript must exist under
+ * ~/.claude/projects (read only). Run with --steps=launchAlpha,transcript.
+ */
+steps.transcript = async (r) => {
+  const id = S.alpha
+  if (!id) throw new Error('run launchAlpha first')
+  r.inheritedMarkers = inheritedMarkers
+  r.before = transcriptsFor(dirs.alpha).files
+  win.focus()
+  const text = 'Reply with the single word OK'
+  const at = await sendPrompt(id, text)
+  const finished = await waitStatus(id, 'finished', 180000, at)
+  r.finishedAfterMs = finished ? finished.t - at : null
+  r.timeline = timelineFor(id, at)
+  await settle(id, 2000, 30000)
+  const t = await waitFor(
+    () => {
+      const x = transcriptsFor(dirs.alpha)
+      return x.files.length > 0 ? x : null
+    },
+    15000,
+    500
+  )
+  r.transcriptDir = t?.dir ?? null
+  r.transcriptFiles = t?.files ?? []
+  r.transcriptHasPrompt = !!t?.files.some((f) =>
+    fs.readFileSync(path.join(t.dir, f), 'utf8').includes(text)
+  )
+  r.shot = await shoot('transcript-finished')
+  if (!r.transcriptHasPrompt) throw new Error('no transcript with the prompt for the alpha session')
 }
 
 /** Shift+Enter, Ctrl+V, right-click paste, Ctrl+C with/without selection, Alt+V, drop. No prompts. */
@@ -1103,7 +1137,7 @@ steps.historyResumePlain = async (r) => {
     cols: 120,
     rows: 32,
     cwd: dirs.alpha,
-    env: process.env
+    env: sessionBaseEnv(process.env)
   })
   mirrorOp({ id, cols: 120, rows: 32 })
   p.onData((d) => {
@@ -1139,19 +1173,12 @@ steps.historyResumePlain = async (r) => {
     )
   }
   // transcript files for the temp dirs (read only)
-  const mangle = (p) => p.replace(/[^a-zA-Z0-9]/g, '-')
-  const projects = path.join(claudeDir, 'projects')
   r.transcripts = {}
   for (const [k, d] of Object.entries(dirs)) {
-    const want = mangle(d).toLowerCase()
-    const hit = fs.readdirSync(projects).find((n) => n.toLowerCase() === want)
-    r.transcripts[k] = hit
-      ? fs.readdirSync(path.join(projects, hit)).filter((f) => f.endsWith('.jsonl'))
-      : []
-    if (k === 'alpha' && hit) {
-      const all = r.transcripts[k]
-        .map((f) => fs.readFileSync(path.join(projects, hit, f), 'utf8'))
-        .join('\n')
+    const t = transcriptsFor(d)
+    r.transcripts[k] = t.files
+    if (k === 'alpha' && t.dir) {
+      const all = t.files.map((f) => fs.readFileSync(path.join(t.dir, f), 'utf8')).join('\n')
       r.alphaHookRecords = [...new Set(all.match(/"hookName":"[^"]+"/g) ?? [])]
       r.alphaSuperpowersContext = /You have superpowers/.test(all)
     }
@@ -1330,6 +1357,7 @@ steps.closeOne = async (r) => {
 const ORDER = [
   'historyPlain',
   'launchAlpha',
+  'transcript',
   'inputs',
   'links',
   'promptOk',
@@ -1343,7 +1371,11 @@ const ORDER = [
   'reducedMotion',
   'closeOne'
 ]
-const wanted = argSteps ? argSteps.slice('--steps='.length).split(',') : ORDER
+// Run only when named in --steps: the full run already checks history through historyResumePlain.
+const OPTIONAL = ['transcript']
+const wanted = argSteps
+  ? argSteps.slice('--steps='.length).split(',')
+  : ORDER.filter((n) => !OPTIONAL.includes(n))
 
 async function main() {
   results.settingsBefore = hashFiles(SETTINGS_FILES)

@@ -93,10 +93,11 @@ reports startup.
 - A newly launched session shows Idle even while a startup dialog is open (for example the
   "trust this folder" question in a new directory, whose default choice is "No, exit"). A new
   session opens focused, so you see the dialog.
-- Start the app from Explorer, the Start menu or a plain terminal. Started from inside a Claude
-  Code session (for example `npm run dev` run by Claude), it inherits that session's markers
-  (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, ...) and every hosted session runs as a child
-  session with transcript saving off, so its history is not saved for `/resume`.
+- Started from inside a Claude Code session (for example `npm run dev` run by Claude), the app
+  inherits that session's markers (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, ...). It removes
+  the exact list in `src/main/sessionEnv.ts` from every hosted session's environment, so hosted
+  sessions still save their history for `/resume`. Other variables, including `CLAUDE_EFFORT`
+  and `CLAUDE_CODE_*` settings such as `CLAUDE_CODE_USE_BEDROCK`, are passed through unchanged.
 - Tiles are the same terminal drawn small. A pane's terminal is fitted with the WebGL renderer's
   cell size; tiles use the DOM renderer, whose cell is slightly wider, so a tile can crop a few
   columns at the right edge.
