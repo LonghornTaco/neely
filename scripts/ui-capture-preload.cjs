@@ -71,9 +71,11 @@ function transcript(s, i) {
   return lines.join('\r\n')
 }
 
+const DIRS = SESSIONS.slice(0, 3).map((s) => ({ id: s.id, name: s.dirName, path: s.dirPath }))
+
 let dataCbs = []
 const am = {
-  listDirs: async () => SESSIONS.map((s) => ({ id: s.id, name: s.dirName, path: s.dirPath })),
+  listDirs: async () => DIRS,
   saveDirs: async () => {},
   pickFolder: async () => null,
   listSessions: async () => {
@@ -83,7 +85,10 @@ const am = {
     )
     return SESSIONS
   },
-  launch: async () => ({ ok: false, error: 'capture stub' }),
+  launch: async (dirId) => {
+    const dir = DIRS.find((d) => d.id === dirId)
+    return { ok: false, error: `Directory does not exist: ${dir ? dir.path : dirId}` }
+  },
   write: () => {},
   resize: () => {},
   close: async () => true,

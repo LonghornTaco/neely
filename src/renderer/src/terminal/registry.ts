@@ -15,6 +15,11 @@ const DEFAULT_SIZE: Size = { width: 640, height: 400 }
 const FALLBACK_CELL: Size = { width: 8, height: 17 }
 const SCROLLBAR_PX = 14
 
+/** Columns and rows for a pane of `size` px, from the measured cell size (no terminal needed). */
+export function colsRowsFor(size: Size): { cols: number; rows: number } {
+  return gridFor(size.width, size.height, measureCell(), SCROLLBAR_PX)
+}
+
 let cellCache: Size | null = null
 /** Cell size in px for the configured terminal font (measured with a hidden DOM probe). */
 export function measureCell(): Size {
@@ -189,7 +194,7 @@ export const terminals = {
       }
     }
     if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) {
-      dims = gridFor(widthPx, heightPx, measureCell(), SCROLLBAR_PX)
+      dims = colsRowsFor({ width: widthPx, height: heightPx })
     }
     if (dims.cols !== e.term.cols || dims.rows !== e.term.rows) e.term.resize(dims.cols, dims.rows)
     window.am.resize(id, dims.cols, dims.rows)

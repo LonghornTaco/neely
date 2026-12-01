@@ -3,6 +3,7 @@ import { HEADER_H, HEADER_TOP } from '../geometry'
 import { statusLook } from '../theme'
 import { useStore } from '../store'
 import { StatusDot } from './Tile'
+import { CloseButton } from './CloseButton'
 
 const ICON_RECT = (
   <rect
@@ -102,22 +103,32 @@ export function FocusHeader(): React.JSX.Element {
           </>
         )}
       </div>
-      <div className="layout-buttons" role="group" aria-label="Layout">
-        {LAYOUT_BUTTONS.map((b) => (
-          <button
-            key={b.key}
-            type="button"
-            aria-label={b.label}
-            aria-pressed={highlighted === b.key}
-            className={highlighted === b.key ? 'layout-button on' : 'layout-button'}
-            onClick={() => dispatchLayout(b.action)}
-          >
-            <svg aria-hidden="true" width="18" height="16" viewBox="0 0 18 16">
-              {ICON_RECT}
-              <rect x={b.fill.x} y="3.5" width={b.fill.w} height="9" rx=".5" fill="currentColor" />
-            </svg>
-          </button>
-        ))}
+      <div className="focus-header-right">
+        {current && <CloseButton info={current} className="close-button header-close" />}
+        <div className="layout-buttons" role="group" aria-label="Layout">
+          {LAYOUT_BUTTONS.map((b) => (
+            <button
+              key={b.key}
+              type="button"
+              aria-label={b.label}
+              aria-pressed={highlighted === b.key}
+              className={highlighted === b.key ? 'layout-button on' : 'layout-button'}
+              onClick={() => dispatchLayout(b.action)}
+            >
+              <svg aria-hidden="true" width="18" height="16" viewBox="0 0 18 16">
+                {ICON_RECT}
+                <rect
+                  x={b.fill.x}
+                  y="3.5"
+                  width={b.fill.w}
+                  height="9"
+                  rx=".5"
+                  fill="currentColor"
+                />
+              </svg>
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   )

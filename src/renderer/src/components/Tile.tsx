@@ -5,6 +5,7 @@ import { coverScale, innerSize, screenPad, type Placement } from '../geometry'
 import { terminals } from '../terminal/registry'
 import { ringFor, statusLook } from '../theme'
 import { useStore } from '../store'
+import { CloseButton } from './CloseButton'
 
 export function StatusDot({ color, pulse }: { color: string; pulse?: boolean }): React.JSX.Element {
   return <span className={pulse ? 'dot pulse' : 'dot'} style={{ background: color }} />
@@ -175,6 +176,7 @@ export function Tile({
           onClick={() => dispatchLayout({ type: 'pick', id })}
         />
       )}
+      {!isPane && <CloseButton info={info} className="close-button tile-close" />}
     </div>
   )
 }

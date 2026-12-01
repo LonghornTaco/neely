@@ -47,7 +47,12 @@ async function main() {
         })),
         header: document.querySelector('.focus-header')?.innerText.replace(/\\s+/g, ' '),
         empty: document.querySelector('.empty-slot') ? r(document.querySelector('.empty-slot')) : null,
+        launcher: document.querySelector('.launcher') ? r(document.querySelector('.launcher')) : null,
+        alert: document.querySelector('[role="alert"]')?.innerText ?? null,
+        closeButtons: [...document.querySelectorAll('.close-button')].map((b) => b.getAttribute('aria-label')).slice(0, 3),
         focused: document.activeElement?.closest('.tile')?.dataset.session ?? document.activeElement?.tagName,
+        focusedClass: document.activeElement?.className,
+        _focused: document.activeElement?.closest('.tile')?.dataset.session ?? document.activeElement?.tagName,
         inertTerms: [...document.querySelectorAll('.tile-term')].filter((e) => e.inert).length,
         hiddenTiles: [...document.querySelectorAll('.tile')].filter((e) => e.inert).length,
         scrollX: document.querySelector('.stage-scroll').scrollLeft,
@@ -77,6 +82,32 @@ async function main() {
   await sleep(1200) // terminal output and fonts
 
   await shoot('1-grid')
+
+  // launcher: open with 3 directories (first row focused, so its secondary buttons show)
+  await click('.plus-button')
+  await sleep(300)
+  await js(`document.querySelectorAll('.launch-row')[0].querySelector('.launch-pill').focus()`)
+  await sleep(200)
+  await shoot('6-launcher-open')
+  await click('.launch-footer .launch-link:last-child')
+  await sleep(200)
+  await shoot('7-launcher-edit')
+  await click('.launch-footer .launch-link:last-child') // Done
+  await sleep(100)
+  await click('.launch-main') // the stub fails: error banner, nothing created
+  await sleep(300)
+  await shoot('8-launch-error')
+  await click('.error-dismiss')
+  await sleep(200)
+  // keyboard focus on the first tile's close button (plus -> tile button -> close button)
+  await js(`document.querySelector('.plus-button').focus()`)
+  for (let i = 0; i < 2; i++) {
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' })
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' })
+  }
+  await sleep(300)
+  await shoot('9-tile-close-focus')
+
   await click('[data-session="s2"] .tile-hit')
   await sleep(200)
   await shoot('2a-morph-midway')
