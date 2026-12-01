@@ -195,7 +195,7 @@ describe('sequences', () => {
 });
 
 describe('hooks never arrive (F3)', () => {
-  const expecting = () => initialStatus(0, true);
+  const expecting = (): StatusState => initialStatus(0, true);
   it('Enter with no hook ever seen falls back to output-only status after the grace period', () => {
     let s = run(expecting(), input('hi\r', 1000));
     expect(s.enterWithoutHookAt).toBe(1000);
@@ -249,7 +249,7 @@ describe('hooks never arrive (F3)', () => {
 });
 
 describe('answering a hook wait (F4)', () => {
-  const permission = () => run(initialStatus(0, true), hook('PreToolUse', 1), hook('PermissionRequest', 2));
+  const permission = (): StatusState => run(initialStatus(0, true), hook('PreToolUse', 1), hook('PermissionRequest', 2));
   it.each([
     ['Enter', '\r'],
     ['text with Enter', 'no thanks\r'],
