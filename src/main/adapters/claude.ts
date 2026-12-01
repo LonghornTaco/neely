@@ -1,0 +1,68 @@
+import fs from 'fs'
+import path from 'path'
+import type { LaunchMode } from '@shared/types'
+import { psQuote } from '@shared/quoting'
+import type { AgentAdapter } from './types'
+
+export const SESSION_ENV = 'AGENT_MANAGER_SESSION'
+export const SECRET_ENV = 'AGENT_MANAGER_SECRET'
+
+const SETTINGS_FILE = 'claude-hooks.json'
+const PLAIN_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'Stop', 'StopFailure']
+const TOOL_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest']
+const NOTIFICATION_TYPES = [
+  'permission_prompt',
+  'idle_prompt',
+  'elicitation_dialog',
+  'agent_needs_input'
+]
+
+function handler(port: number, suffix: string): unknown {
+  return {
+    type: 'http',
+    url: `http://127.0.0.1:${port}/hook/${suffix}`,
+    headers: { 'X-AM-Session': `$${SESSION_ENV}`, 'X-AM-Secret': `$${SECRET_ENV}` },
+    allowedEnvVars: [SESSION_ENV, SECRET_ENV],
+    timeout: 5
+  }
+}
+
+export function buildHookSettings(
+  port: number,
+  userHooks: Record<string, unknown[]> = {}
+): { hooks: Record<string, unknown[]> } {
+  const app: Record<string, unknown[]> = {}
+  for (const e of PLAIN_EVENTS) app[e] = [{ hooks: [handler(port, e)] }]
+  for (const e of TOOL_EVENTS) app[e] = [{ matcher: '*', hooks: [handler(port, e)] }]
+  app.Notification = NOTIFICATION_TYPES.map((t) => ({
+    matcher: t,
+    hooks: [handler(port, `Notification/${t}`)]
+  }))
+
+  const hooks: Record<string, unknown[]> = {}
+  for (const [event, groups] of Object.entries(userHooks)) hooks[event] = [...groups]
+  for (const [event, groups] of Object.entries(app))
+    hooks[event] = [...(hooks[event] ?? []), ...groups]
+  return { hooks }
+}
+
+export function createClaudeAdapter(): AgentAdapter {
+  let settingsPath: string | null = null
+  return {
+    id: 'claude',
+    label: 'Claude Code',
+    prepare({ dataDir, port }) {
+      fs.mkdirSync(dataDir, { recursive: true })
+      const file = path.join(dataDir, SETTINGS_FILE)
+      fs.writeFileSync(file, JSON.stringify(buildHookSettings(port), null, 2))
+      settingsPath = file
+    },
+    command(mode: LaunchMode) {
+      if (!settingsPath) throw new Error('ClaudeAdapter.command() called before prepare()')
+      const base = `claude --settings ${psQuote(settingsPath)}`
+      if (mode === 'continue') return `${base} --continue`
+      if (mode === 'resume') return `${base} --resume`
+      return base
+    }
+  }
+}

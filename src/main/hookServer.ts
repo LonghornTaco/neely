@@ -1,0 +1,66 @@
+import crypto from 'crypto'
+import http from 'http'
+import type { AddressInfo } from 'net'
+
+export interface HookEvent {
+  sessionId: string
+  name: string
+  notificationType?: string
+}
+
+function secretMatches(expected: string, given: string | undefined): boolean {
+  if (given === undefined) return false
+  const a = crypto.createHash('sha256').update(expected).digest()
+  const b = crypto.createHash('sha256').update(given).digest()
+  return crypto.timingSafeEqual(a, b)
+}
+
+function header(req: http.IncomingMessage, name: string): string | undefined {
+  const v = req.headers[name]
+  return Array.isArray(v) ? v[0] : v
+}
+
+export function startHookServer(opts: {
+  secret: string
+  onEvent(e: HookEvent): void
+}): Promise<{ port: number; close(): Promise<void> }> {
+  const server = http.createServer((req, res) => {
+    const reply = (status: number, body = ''): void => {
+      res.writeHead(status, { 'Content-Type': 'application/json' })
+      res.end(body)
+    }
+    // Always drain the body so the client is never left blocked.
+    req.resume()
+
+    if (req.method !== 'POST') return reply(405)
+    const parts = (req.url ?? '').split('?')[0].split('/').filter(Boolean)
+    if (parts[0] !== 'hook' || parts.length < 2 || parts.length > 3) return reply(404)
+    if (!secretMatches(opts.secret, header(req, 'x-am-secret'))) return reply(403)
+    const sessionId = header(req, 'x-am-session')
+    if (!sessionId) return reply(400)
+
+    const event: HookEvent = { sessionId, name: parts[1] }
+    if (parts[2]) event.notificationType = parts[2]
+    req.on('end', () => {
+      try {
+        opts.onEvent(event)
+      } finally {
+        reply(200, '{}')
+      }
+    })
+  })
+
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      resolve({
+        port: (server.address() as AddressInfo).port,
+        close: () =>
+          new Promise<void>((res) => {
+            server.close(() => res())
+            server.closeAllConnections()
+          })
+      })
+    })
+  })
+}
