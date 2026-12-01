@@ -3,6 +3,7 @@ export function psQuote(s: string): string {
   return `'${s.replace(/'/g, "''")}'`
 }
 
+// Target is Claude's prompt input, not a shell: only whitespace triggers double quotes.
 /** Space-join dropped paths, wrapping any that contain whitespace in double quotes. */
 export function quoteDroppedPaths(paths: string[]): string {
   return paths.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(' ')

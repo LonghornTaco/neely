@@ -1,6 +1,4 @@
 import http from 'http'
-import net from 'net'
-import os from 'os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { startHookServer, type HookEvent } from './hookServer'
 
@@ -91,20 +89,26 @@ describe('hook server', () => {
     expect(r.status).toBe(200)
     expect(events).toHaveLength(1)
   })
-  it('is bound to 127.0.0.1, not other interfaces', async () => {
-    const { port } = await setup()
-    const external = Object.values(os.networkInterfaces())
-      .flat()
-      .find((i) => i && i.family === 'IPv4' && !i.internal)
-    if (!external) return
-    const reachable = await new Promise<boolean>((resolve) => {
-      const sock = net.connect({ host: external.address, port })
-      sock.once('connect', () => {
-        sock.destroy()
-        resolve(true)
-      })
-      sock.once('error', () => resolve(false))
+  it('is bound to 127.0.0.1', async () => {
+    const s = await startHookServer({ secret: SECRET, onEvent: () => {} })
+    closer = s.close
+    expect(s.address).toBe('127.0.0.1')
+  })
+  it('refuses to start with an empty secret', async () => {
+    await expect(startHookServer({ secret: '', onEvent: () => {} })).rejects.toThrow(/secret/)
+  })
+  it('still answers 200 when onEvent throws', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const s = await startHookServer({
+      secret: SECRET,
+      onEvent: () => {
+        throw new Error('boom')
+      }
     })
-    expect(reachable).toBe(false)
+    closer = s.close
+    const r = await req(s.port, 'POST', '/hook/Stop', good)
+    expect(r.status).toBe(200)
+    expect(err).toHaveBeenCalled()
+    err.mockRestore()
   })
 })

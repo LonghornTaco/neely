@@ -6,9 +6,11 @@ import type { AgentAdapter } from './types'
 
 export const SESSION_ENV = 'AGENT_MANAGER_SESSION'
 export const SECRET_ENV = 'AGENT_MANAGER_SECRET'
+export const SESSION_HEADER = 'X-AM-Session'
+export const SECRET_HEADER = 'X-AM-Secret'
 
 const SETTINGS_FILE = 'claude-hooks.json'
-const PLAIN_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'Stop', 'StopFailure']
+const PLAIN_EVENTS = ['SessionEnd', 'UserPromptSubmit', 'Stop', 'StopFailure']
 const TOOL_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest']
 const NOTIFICATION_TYPES = [
   'permission_prompt',
@@ -21,7 +23,7 @@ function handler(port: number, suffix: string): unknown {
   return {
     type: 'http',
     url: `http://127.0.0.1:${port}/hook/${suffix}`,
-    headers: { 'X-AM-Session': `$${SESSION_ENV}`, 'X-AM-Secret': `$${SECRET_ENV}` },
+    headers: { [SESSION_HEADER]: `$${SESSION_ENV}`, [SECRET_HEADER]: `$${SECRET_ENV}` },
     allowedEnvVars: [SESSION_ENV, SECRET_ENV],
     timeout: 5
   }

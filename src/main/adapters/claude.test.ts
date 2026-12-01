@@ -2,7 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { buildHookSettings, createClaudeAdapter } from './claude'
+import { SECRET_HEADER, SESSION_HEADER, buildHookSettings, createClaudeAdapter } from './claude'
 
 type Handler = {
   type: string
@@ -35,10 +35,13 @@ describe('buildHookSettings', () => {
     expect(g.hooks[0].url.endsWith('/hook/Notification/idle_prompt')).toBe(true)
   })
   it('registers the expected events, with matcher "*" for tool events', () => {
-    for (const e of ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'Stop', 'StopFailure'])
+    for (const e of ['SessionEnd', 'UserPromptSubmit', 'Stop', 'StopFailure'])
       expect(s[e][0].matcher).toBeUndefined()
     for (const e of ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest'])
       expect(s[e][0].matcher).toBe('*')
+  })
+  it('does not register SessionStart (HTTP hooks unsupported there)', () => {
+    expect(s.SessionStart).toBeUndefined()
   })
   it('every handler has type, headers and allowedEnvVars', () => {
     for (const groups of Object.values(s))
@@ -46,8 +49,8 @@ describe('buildHookSettings', () => {
         for (const h of g.hooks) {
           expect(h.type).toBe('http')
           expect(h.headers).toEqual({
-            'X-AM-Session': '$AGENT_MANAGER_SESSION',
-            'X-AM-Secret': '$AGENT_MANAGER_SECRET'
+            [SESSION_HEADER]: '$AGENT_MANAGER_SESSION',
+            [SECRET_HEADER]: '$AGENT_MANAGER_SECRET'
           })
           expect(h.allowedEnvVars).toEqual(['AGENT_MANAGER_SESSION', 'AGENT_MANAGER_SECRET'])
           expect(h.timeout).toBe(5)

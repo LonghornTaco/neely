@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import http from 'http'
 import type { AddressInfo } from 'net'
+import { SECRET_HEADER, SESSION_HEADER } from './adapters/claude'
 
 export interface HookEvent {
   sessionId: string
@@ -16,14 +17,15 @@ function secretMatches(expected: string, given: string | undefined): boolean {
 }
 
 function header(req: http.IncomingMessage, name: string): string | undefined {
-  const v = req.headers[name]
+  const v = req.headers[name.toLowerCase()]
   return Array.isArray(v) ? v[0] : v
 }
 
 export function startHookServer(opts: {
   secret: string
   onEvent(e: HookEvent): void
-}): Promise<{ port: number; close(): Promise<void> }> {
+}): Promise<{ port: number; address: string; close(): Promise<void> }> {
+  if (!opts.secret) return Promise.reject(new Error('startHookServer requires a non-empty secret'))
   const server = http.createServer((req, res) => {
     const reply = (status: number, body = ''): void => {
       res.writeHead(status, { 'Content-Type': 'application/json' })
@@ -35,8 +37,8 @@ export function startHookServer(opts: {
     if (req.method !== 'POST') return reply(405)
     const parts = (req.url ?? '').split('?')[0].split('/').filter(Boolean)
     if (parts[0] !== 'hook' || parts.length < 2 || parts.length > 3) return reply(404)
-    if (!secretMatches(opts.secret, header(req, 'x-am-secret'))) return reply(403)
-    const sessionId = header(req, 'x-am-session')
+    if (!secretMatches(opts.secret, header(req, SECRET_HEADER))) return reply(403)
+    const sessionId = header(req, SESSION_HEADER)
     if (!sessionId) return reply(400)
 
     const event: HookEvent = { sessionId, name: parts[1] }
@@ -44,6 +46,8 @@ export function startHookServer(opts: {
     req.on('end', () => {
       try {
         opts.onEvent(event)
+      } catch (err) {
+        console.error('hook onEvent handler threw', err)
       } finally {
         reply(200, '{}')
       }
@@ -55,6 +59,7 @@ export function startHookServer(opts: {
     server.listen(0, '127.0.0.1', () => {
       resolve({
         port: (server.address() as AddressInfo).port,
+        address: (server.address() as AddressInfo).address,
         close: () =>
           new Promise<void>((res) => {
             server.close(() => res())

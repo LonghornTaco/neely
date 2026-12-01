@@ -16,6 +16,14 @@ describe('quoteDroppedPaths', () => {
       '"C:\\my docs\\a.png" C:\\b.txt'
     )
   })
+  it('passes apostrophes through raw', () => {
+    expect(quoteDroppedPaths(["C:\\Users\\O'Brien\\a.png"])).toBe("C:\\Users\\O'Brien\\a.png")
+  })
+  it('wraps apostrophe paths with whitespace in double quotes', () => {
+    expect(quoteDroppedPaths(["C:\\Users\\O'Brien\\my pics\\a.png"])).toBe(
+      `"C:\\Users\\O'Brien\\my pics\\a.png"`
+    )
+  })
   it('returns empty string for no paths', () => {
     expect(quoteDroppedPaths([])).toBe('')
   })
