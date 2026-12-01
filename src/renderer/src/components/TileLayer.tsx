@@ -1,0 +1,130 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { paneIds, type Layout } from '@shared/layout'
+import type { SessionId, Side } from '@shared/types'
+import { computePlacements } from '../geometry'
+import { terminals } from '../terminal/registry'
+import { useStore } from '../store'
+import { Tile } from './Tile'
+import { FocusHeader } from './FocusHeader'
+import { EmptySlot } from './EmptySlot'
+
+const RESIZE_SETTLE_MS = 100
+
+function sideOf(layout: Layout, id: SessionId): Side | null {
+  if (layout.mode !== 'split') return null
+  if (layout.left === id) return 'left'
+  if (layout.right === id) return 'right'
+  return null
+}
+
+/** Measures the stage into the store; `resizing` is true until it has been still for 100 ms. */
+function useStageSize(ref: React.RefObject<HTMLDivElement | null>): boolean {
+  const setArea = useStore((s) => s.setArea)
+  const [resizing, setResizing] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let first = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ro = new ResizeObserver(() => {
+      setArea({ w: el.clientWidth, h: el.clientHeight })
+      if (first) {
+        first = false
+        return
+      }
+      setResizing(true)
+      clearTimeout(timer)
+      timer = setTimeout(() => setResizing(false), RESIZE_SETTLE_MS)
+    })
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      clearTimeout(timer)
+    }
+  }, [ref, setArea])
+  return resizing
+}
+
+/** Panes are interactive and notify main when entered; only the active pane keeps focus. */
+function usePaneFocus(layout: Layout): void {
+  const prev = useRef<SessionId[]>([])
+  useEffect(() => {
+    const now = paneIds(layout)
+    for (const id of prev.current) if (!now.includes(id)) terminals.setInteractive(id, false)
+    for (const id of now) {
+      if (prev.current.includes(id)) continue
+      terminals.setInteractive(id, true)
+      window.am.notifyFocused(id)
+    }
+    prev.current = now
+
+    const focusId =
+      layout.mode === 'full' ? layout.id : layout.mode === 'split' ? layout[layout.active] : null
+    if (focusId) {
+      terminals.setInteractive(focusId, true) // already interactive; this moves keyboard focus to it
+    } else if (layout.mode === 'split') {
+      // the active slot is empty: no pane may keep the keyboard
+      const el = document.activeElement
+      if (el instanceof HTMLElement && el.closest('.tile')) el.blur()
+    }
+  }, [layout])
+}
+
+export function TileLayer(): React.JSX.Element {
+  const stageRef = useRef<HTMLDivElement>(null)
+  const sessions = useStore((s) => s.sessions)
+  const order = useStore((s) => s.order)
+  const layout = useStore((s) => s.layout)
+  const area = useStore((s) => s.area)
+  const resizing = useStageSize(stageRef)
+  usePaneFocus(layout)
+
+  // The grid's scroll position is kept while in focus: tiles are offset by it so they morph
+  // from where they were on screen and land back there on "All agents".
+  const [gridScroll, setGridScroll] = useState(0)
+  const isGrid = layout.mode === 'grid'
+  const offsetY = isGrid ? 0 : gridScroll
+
+  const { byId, emptySlot, contentHeight } = computePlacements(layout, order, area)
+  const innerHeight = isGrid ? contentHeight : Math.max(contentHeight, offsetY + area.h)
+
+  return (
+    <div ref={stageRef} className={resizing ? 'stage instant' : 'stage'}>
+      <div
+        className="stage-scroll"
+        style={{ overflowY: isGrid ? 'auto' : 'hidden' }}
+        onScroll={(e) => {
+          if (isGrid) setGridScroll(e.currentTarget.scrollTop)
+        }}
+      >
+        <div className="stage-content" style={{ height: innerHeight }}>
+          {order.map((id) => {
+            const info = sessions[id]
+            const placement = byId[id]
+            if (!info || !placement) return null
+            const side = placement.role === 'pane' ? sideOf(layout, id) : null
+            return (
+              <Tile
+                key={id}
+                info={info}
+                placement={placement}
+                splitSide={side}
+                active={layout.mode === 'split' && side === layout.active}
+                offsetY={offsetY}
+                resizing={resizing}
+              />
+            )
+          })}
+        </div>
+      </div>
+      {emptySlot && layout.mode === 'split' && (
+        <EmptySlot
+          side={emptySlot.side}
+          rect={emptySlot.rect}
+          active={layout.active === emptySlot.side}
+        />
+      )}
+      <FocusHeader />
+    </div>
+  )
+}
