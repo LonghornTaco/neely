@@ -1,4 +1,4 @@
-import { targetId, type LayoutAction } from '@shared/layout'
+import { activeId, targetId, type LayoutAction } from '@shared/layout'
 import { HEADER_H, HEADER_TOP } from '../geometry'
 import { statusLook } from '../theme'
 import { useStore } from '../store'
@@ -44,8 +44,7 @@ export function FocusHeader(): React.JSX.Element {
   const dispatchLayout = useStore((s) => s.dispatchLayout)
 
   const visible = layout.mode !== 'grid'
-  const currentId =
-    layout.mode === 'full' ? layout.id : layout.mode === 'split' ? layout[layout.active] : null
+  const currentId = activeId(layout)
   const current = currentId ? sessions[currentId] : undefined
   const target = targetId(layout)
   const highlighted =

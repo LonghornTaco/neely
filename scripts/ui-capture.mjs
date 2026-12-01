@@ -48,6 +48,9 @@ async function main() {
         header: document.querySelector('.focus-header')?.innerText.replace(/\\s+/g, ' '),
         empty: document.querySelector('.empty-slot') ? r(document.querySelector('.empty-slot')) : null,
         focused: document.activeElement?.closest('.tile')?.dataset.session ?? document.activeElement?.tagName,
+        inertTerms: [...document.querySelectorAll('.tile-term')].filter((e) => e.inert).length,
+        hiddenTiles: [...document.querySelectorAll('.tile')].filter((e) => e.inert).length,
+        scrollX: document.querySelector('.stage-scroll').scrollLeft,
         font: getComputedStyle(document.body).fontFamily,
         interLoaded: document.fonts.check('13px "Inter Variable"')
       }
@@ -79,7 +82,7 @@ async function main() {
   await shoot('2a-morph-midway')
   await sleep(MORPH_WAIT)
   await shoot('2-focus-full')
-  win.setContentSize(1000, 680)
+  win.setContentSize(900, 680)
   await sleep(MORPH_WAIT)
   await shoot('2b-focus-full-resized')
   win.setContentSize(1200, 760)
@@ -90,6 +93,13 @@ async function main() {
   await click('[data-session="s1"] .tile-hit')
   await sleep(MORPH_WAIT)
   await shoot('4-split-two-panes')
+  // retarget mid-morph: pick s3 into the active (right) pane, then Dock left 100 ms later;
+  // s3 must still be fitted to the split pane size once it settles
+  await click('[data-session="s3"] .tile-hit')
+  await sleep(100)
+  await click('[aria-label="Dock left"]')
+  await sleep(MORPH_WAIT)
+  await shoot('4b-split-retargeted')
   await click('.back-button')
   await sleep(MORPH_WAIT)
   await shoot('5-grid-after-back')

@@ -13,6 +13,8 @@ export interface Placement {
   role: Role
   /** Height of the info footer under the terminal (0 on a full pane). */
   footer: number
+  /** A strip tile that does not fit across the window: not drawn, not focusable. */
+  hidden?: boolean
 }
 export interface Area {
   w: number
@@ -35,6 +37,7 @@ export const HEADER_H = 48
 const PANE_TOP = 58
 const SPLIT_GAP = 16
 const STRIP_W = 156
+const STRIP_MIN_W = 56
 const STRIP_H = 104
 const STRIP_GAP = 10
 const STRIP_BOTTOM = 12
@@ -55,6 +58,17 @@ export function innerSize(p: Placement): { width: number; height: number } {
     width: Math.max(1, p.rect.w - 2 * pad),
     height: Math.max(1, p.rect.h - p.footer - 2 * pad)
   }
+}
+
+/**
+ * Scale that makes a terminal of `natural` size cover `box` (anchored bottom-left, the
+ * overflow is cropped). Used for tiles and strip tiles; panes are drawn at scale 1.
+ */
+export function coverScale(
+  natural: { width: number; height: number },
+  box: { width: number; height: number }
+): number {
+  return Math.max(box.width / natural.width, box.height / natural.height)
 }
 
 function stripTop(area: Area): number {
@@ -133,16 +147,27 @@ export function computePlacements(
   }
 
   const shown = new Set(paneIds(layout))
+  const strip = order.filter((id) => !shown.has(id))
+  const n = strip.length
+  const room = area.w - 2 * SIDE
+  const w = Math.min(
+    STRIP_W,
+    Math.max(STRIP_MIN_W, Math.floor((room - (n - 1) * STRIP_GAP) / Math.max(1, n)))
+  )
+  // how many tiles of width w fit across: k * w + (k - 1) * gap <= room
+  const fits = Math.max(1, Math.floor((room + STRIP_GAP) / (w + STRIP_GAP)))
   const y = stripTop(area)
-  order
-    .filter((id) => !shown.has(id))
-    .forEach((id, i) => {
-      byId[id] = {
-        rect: { x: SIDE + i * (STRIP_W + STRIP_GAP), y, w: STRIP_W, h: STRIP_H },
-        role: 'strip',
-        footer: FOOTER.strip
-      }
-    })
+  strip.forEach((id, i) => {
+    const hidden = i >= fits
+    // hidden tiles sit on the last visible slot so nothing extends past the stage edge
+    const slot = hidden ? fits - 1 : i
+    byId[id] = {
+      rect: { x: SIDE + slot * (w + STRIP_GAP), y, w, h: STRIP_H },
+      role: 'strip',
+      footer: FOOTER.strip,
+      ...(hidden ? { hidden: true } : {})
+    }
+  })
 
   return { byId, emptySlot, contentHeight: area.h }
 }

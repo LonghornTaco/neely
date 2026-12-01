@@ -29,6 +29,13 @@ export function targetId(l: Layout): SessionId | null {
   return null;
 }
 
+/** The session in the active slot: full -> its id; split -> the active side (may be empty). */
+export function activeId(l: Layout): SessionId | null {
+  if (l.mode === 'full') return l.id;
+  if (l.mode === 'split') return l[l.active];
+  return null;
+}
+
 export function reduceLayout(l: Layout, a: LayoutAction): Layout {
   switch (a.type) {
     case 'back':

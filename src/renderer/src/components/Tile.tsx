@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SessionInfo, Side } from '@shared/types'
 import { formatAge } from '@shared/status'
-import { innerSize, screenPad, type Placement } from '../geometry'
+import { coverScale, innerSize, screenPad, type Placement } from '../geometry'
 import { terminals } from '../terminal/registry'
 import { ringFor, statusLook } from '../theme'
 import { useStore } from '../store'
@@ -21,6 +21,8 @@ function Age({ since }: { since: number }): React.JSX.Element {
 }
 
 const BOX_PROPS = new Set(['left', 'top', 'width', 'height'])
+/** A strip tile narrower than this shows only the dot and name, not the status label. */
+const STRIP_LABEL_MIN_W = 120
 
 /** Resolves once the element's running box transitions finish (at once when none run). */
 function boxSettled(el: HTMLElement): Promise<void> {
@@ -71,12 +73,19 @@ export function Tile({
     const el = boxRef.current
     if (!isPane || resizing || !el) return
     let cancelled = false
-    boxSettled(el).then(
-      () => {
-        if (!cancelled) fitPane(id, inner.width, inner.height)
-      },
-      () => {} // interrupted by a newer change; that change's effect fits instead
-    )
+    // An interrupted transition rejects; a retarget may leave the inner size (our deps)
+    // unchanged, so wait again for whatever now runs instead of relying on a new effect.
+    const settle = (): void => {
+      boxSettled(el).then(
+        () => {
+          if (!cancelled) fitPane(id, inner.width, inner.height)
+        },
+        () => {
+          if (!cancelled) settle()
+        }
+      )
+    }
+    settle()
     return () => {
       cancelled = true
     }
@@ -84,11 +93,14 @@ export function Tile({
 
   const look = statusLook(info)
   const pad = screenPad(role)
-  const scale = isPane ? 1 : inner.width / natural.width
+  const scale = isPane ? 1 : coverScale(natural, inner)
   const isStrip = role === 'strip'
+  const showLabel = !isStrip || rect.w >= STRIP_LABEL_MIN_W
 
   const onPaneMouseDown = (): void => {
-    if (splitSide && !active) dispatchLayout({ type: 'activate', side: splitSide })
+    if (!splitSide || active) return
+    dispatchLayout({ type: 'activate', side: splitSide })
+    window.am.notifyFocused(id) // a finished session the user clicks into turns idle
   }
   const onDragOver = (e: React.DragEvent): void => {
     if (!isPane) return
@@ -112,8 +124,10 @@ export function Tile({
         width: rect.w,
         height: rect.h,
         zIndex: isPane ? 2 : 1,
-        boxShadow: ringFor(look, role, active)
+        boxShadow: ringFor(look, role, active),
+        visibility: placement.hidden ? 'hidden' : undefined
       }}
+      inert={placement.hidden}
       onMouseDownCapture={isPane ? onPaneMouseDown : undefined}
       onDragOver={onDragOver}
       onDrop={onDrop}
@@ -123,6 +137,7 @@ export function Tile({
           <div
             ref={hostRef}
             className="tile-term"
+            inert={!isPane}
             style={{
               left: pad,
               bottom: pad,
@@ -143,9 +158,11 @@ export function Tile({
           </div>
           <div className="tile-row tile-status">
             <StatusDot color={look.color} pulse={look.pulse} />
-            <span className="tile-label" style={{ color: look.color }}>
-              {look.label}
-            </span>
+            {showLabel && (
+              <span className="tile-label" style={{ color: look.color }}>
+                {look.label}
+              </span>
+            )}
             {!isStrip && <Age since={info.statusSince} />}
           </div>
         </div>

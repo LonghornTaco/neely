@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { reduceLayout, initialLayout, paneIds, targetId, type Layout } from './layout';
+import { reduceLayout, initialLayout, paneIds, targetId, activeId, type Layout } from './layout';
 import type { SessionId, Side } from './types';
 
 const [a, b, c] = ['a', 'b', 'c'];
@@ -70,5 +70,12 @@ describe('helpers', () => {
     expect(targetId(full(a))).toBe(a);
     expect(targetId(split(a, b, 'right'))).toBe(b);
     expect(targetId(split(a, null, 'right'))).toBe(a);
+  });
+  it('activeId', () => {
+    expect(activeId(g)).toBeNull();
+    expect(activeId(full(a))).toBe(a);
+    expect(activeId(split(a, b, 'right'))).toBe(b);
+    expect(activeId(split(a, null, 'right'))).toBeNull();
+    expect(activeId(split(a, null, 'left'))).toBe(a);
   });
 });

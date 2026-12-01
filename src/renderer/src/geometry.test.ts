@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Layout } from '@shared/layout'
-import { computePlacements, paneRect, paneInnerSize } from './geometry'
+import { computePlacements, coverScale, paneRect, paneInnerSize } from './geometry'
 
 const area = { w: 1200, h: 648 }
 const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `s${i}`)
@@ -100,5 +100,56 @@ describe('paneInnerSize', () => {
     expect(full.height).toBeGreaterThan(split.height)
     expect(full.width).toBeLessThan(rect.w)
     expect(full.height - split.height).toBe(48)
+  })
+})
+
+describe('strip fit', () => {
+  const strip = (n: number, w: number): ReturnType<typeof computePlacements>['byId'][string][] => {
+    const order = ids(n)
+    const p = computePlacements({ mode: 'full', id: order[0] }, order, { w, h: 648 })
+    return order.slice(1).map((id) => p.byId[id])
+  }
+
+  it('8 sessions in full at 1200 wide: 7 strip tiles of 156, none hidden', () => {
+    const s = strip(8, 1200)
+    expect(s).toHaveLength(7)
+    for (const t of s) {
+      expect(t.rect.w).toBe(156)
+      expect(t.rect.h).toBe(104)
+      expect(t.hidden).toBeFalsy()
+    }
+  })
+
+  it('12 sessions in full at 900 wide: 11 tiles of 68, none hidden, none past x 876', () => {
+    const s = strip(12, 900)
+    expect(s).toHaveLength(11)
+    for (const t of s) {
+      expect(t.rect.w).toBe(68)
+      expect(t.hidden).toBeFalsy()
+      expect(t.rect.x + t.rect.w).toBeLessThanOrEqual(876)
+    }
+  })
+
+  it('20 sessions in full at 900 wide: width 56, the tiles that do not fit are hidden', () => {
+    const s = strip(20, 900)
+    for (const t of s) expect(t.rect.w).toBe(56)
+    const shown = s.filter((t) => !t.hidden)
+    expect(shown.length).toBeGreaterThan(0)
+    expect(shown.length).toBeLessThan(19)
+    expect(s.slice(shown.length).every((t) => t.hidden)).toBe(true)
+    for (const t of s) expect(t.rect.x + t.rect.w).toBeLessThanOrEqual(876)
+  })
+})
+
+describe('coverScale', () => {
+  it('a wide terminal is scaled to the box height', () => {
+    expect(coverScale({ width: 1152, height: 410 }, { width: 270, height: 184 })).toBeCloseTo(
+      184 / 410
+    )
+  })
+  it('a narrow terminal is scaled to the box width', () => {
+    expect(coverScale({ width: 568, height: 410 }, { width: 270, height: 184 })).toBeCloseTo(
+      270 / 568
+    )
   })
 })

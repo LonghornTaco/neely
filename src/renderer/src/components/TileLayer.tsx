@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { paneIds, type Layout } from '@shared/layout'
+import { activeId, paneIds, type Layout } from '@shared/layout'
 import type { SessionId, Side } from '@shared/types'
 import { computePlacements } from '../geometry'
 import { terminals } from '../terminal/registry'
@@ -58,8 +58,7 @@ function usePaneFocus(layout: Layout): void {
     }
     prev.current = now
 
-    const focusId =
-      layout.mode === 'full' ? layout.id : layout.mode === 'split' ? layout[layout.active] : null
+    const focusId = activeId(layout)
     if (focusId) {
       terminals.setInteractive(focusId, true) // already interactive; this moves keyboard focus to it
     } else if (layout.mode === 'split') {
