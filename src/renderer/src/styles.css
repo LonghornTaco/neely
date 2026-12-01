@@ -692,3 +692,552 @@ button:focus-visible {
   height: 38px;
   background: var(--chip-bg);
 }
+
+/* The app's own confirm dialog (replaces the native message box). */
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(5, 6, 8, 0.62);
+  -webkit-app-region: no-drag;
+  animation: confirm-fade 0.14s ease-out both;
+}
+
+.confirm-dialog {
+  width: 420px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 20px;
+  border-radius: 12px;
+  background: #1a1e27;
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  animation: confirm-rise 0.16s ease-out both;
+}
+
+.confirm-body {
+  display: flex;
+  gap: 14px;
+}
+
+.confirm-icon {
+  flex: none;
+  margin-top: 1px;
+  color: #f5a524;
+}
+
+.confirm-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.confirm-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.confirm-message {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.confirm-button {
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.confirm-button:hover {
+  background: #232936;
+}
+
+.confirm-button-primary {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.confirm-button-primary:hover {
+  background: #ffffff;
+}
+
+.confirm-button:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+@keyframes confirm-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes confirm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confirm-backdrop,
+  .confirm-dialog {
+    animation: none;
+  }
+}
+
+/* Context window meter on tiles and in the focus header. */
+.ctx {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.focus-header .ctx {
+  margin-left: 0;
+  font-size: 12px;
+}
+
+.ctx-bar {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: #262b36;
+  overflow: hidden;
+}
+
+.ctx-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: #7a8394;
+}
+
+.ctx-warn {
+  color: #f5a524;
+}
+
+.ctx-warn .ctx-fill {
+  background: #f5a524;
+}
+
+.ctx-critical {
+  color: #ff7a85;
+}
+
+.ctx-critical .ctx-fill {
+  background: #ff7a85;
+}
+
+/* Subagents: read-only children of a session (mockups SubFamily and SubFocus). */
+.tile-clip {
+  background: var(--tile-bg);
+}
+
+/* A tile with subagents looks like a stack: one or two cards peeking out below it. */
+.tile-stack {
+  position: absolute;
+  z-index: -1;
+  left: 7px;
+  right: 7px;
+  top: 5px;
+  bottom: -5px;
+  border-radius: 10px;
+  background: #181c25;
+  border: 1px solid var(--line);
+  animation: am-fade 0.4s ease both;
+}
+
+.tile-stack.back {
+  left: 14px;
+  right: 14px;
+  top: 10px;
+  bottom: -10px;
+  background: #1b1f29;
+}
+
+.tile-kids {
+  position: absolute;
+  right: 8px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #171a21;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tile-kids:hover,
+.tile-kids.on {
+  background: #2a2f3a;
+}
+
+.strip-kids {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #232936;
+  font-size: 11px;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.focus-kids {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.kid-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--kid, #5b9dff);
+}
+
+.kid-dot.pulse {
+  animation: am-pulse 1.4s ease-in-out infinite;
+}
+
+.kid-tile {
+  flex: none;
+  width: 132px;
+  height: 104px;
+  margin: 2px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--tile-bg);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 0 0 2px var(--kid);
+  animation: am-fade 0.4s ease both;
+}
+
+.kid-tile.compact {
+  height: 48px;
+}
+
+.kid-tile.selected {
+  box-shadow:
+    0 0 0 2px var(--kid),
+    0 0 0 1px var(--text) inset;
+}
+
+.kid-preview {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 8px;
+  overflow: hidden;
+  background: var(--screen-bg);
+  color: #8892a2;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.kid-footer {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 8px 7px;
+}
+
+.kid-name {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kid-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.kid-label {
+  color: var(--kid);
+  font-weight: 500;
+}
+
+.family-panel {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  gap: 16px;
+  padding: 16px;
+  border-radius: 12px;
+  background: #12151b;
+  border: 1px solid var(--line);
+  animation: am-fade 0.4s ease both;
+}
+
+.family-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.family-panel.reading .family-list {
+  flex: none;
+  width: 140px;
+}
+
+.family-title {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.family-title strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.family-kids {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.family-panel.reading .family-kids {
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.child-column {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.family-kids::-webkit-scrollbar,
+.child-column::-webkit-scrollbar {
+  display: none;
+}
+
+.kid-reader-dock {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  animation: am-fade 0.5s ease both;
+}
+
+.kid-reader {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--screen-bg);
+  border: 2px dashed var(--kid);
+}
+
+.kid-reader-head {
+  flex: none;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 0 14px;
+  background: #12151b;
+}
+
+.kid-reader-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.kid-reader-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kid-reader-lock {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.kid-reader-close {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.kid-reader-close:hover {
+  background: #232936;
+}
+
+.kid-reader-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.4;
+  user-select: text;
+}
+
+.kid-reader-body::-webkit-scrollbar {
+  width: 10px;
+}
+
+.kid-reader-body::-webkit-scrollbar-thumb {
+  background: #2a2f3a;
+  border-radius: 5px;
+  border: 2px solid var(--screen-bg);
+}
+
+.kid-entry {
+  flex: none;
+  display: flex;
+  gap: 10px;
+  color: #8892a2;
+}
+
+.kid-kind {
+  flex: none;
+  width: 52px;
+}
+
+.kid-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kid-entry.kind-task {
+  color: var(--text);
+}
+
+.kid-entry.kind-note,
+.kid-entry.kind-bash .kid-text {
+  color: #c6ccd8;
+}
+
+.kid-entry.kind-bash .kid-kind {
+  color: #c9a45a;
+}
+
+.kid-entry.kind-state {
+  color: var(--kid);
+}
+
+.kid-reader-hint {
+  flex: none;
+  padding: 10px 14px;
+  background: #12151b;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.stage.instant .kid-tile,
+.stage.instant .family-panel,
+.stage.instant .kid-reader-dock,
+.stage.instant .tile-stack {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kid-tile,
+  .family-panel,
+  .kid-reader-dock,
+  .tile-stack {
+    animation: none;
+  }
+}

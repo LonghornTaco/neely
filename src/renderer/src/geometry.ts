@@ -20,6 +20,25 @@ export interface Area {
   w: number
   h: number
 }
+/** Which sessions have subagents, and which family (if any) the user has opened. */
+export interface KidsView {
+  withKids: ReadonlySet<SessionId>
+  /** The session whose subagents are shown: the grid panel, or the reader in focus. */
+  open: SessionId | null
+  /** A subagent of `open` is selected, so its transcript is shown. */
+  reading: boolean
+}
+export interface Placements {
+  byId: Record<SessionId, Placement>
+  emptySlot: { side: Side; rect: Rect } | null
+  contentHeight: number
+  /** Grid: the panel under the opened family's row. */
+  familyPanel: Rect | null
+  /** Full focus: the column of child tiles right of the pane. */
+  childColumn: Rect | null
+  /** Full focus: the read-only transcript docked beside the pane. */
+  reader: Rect | null
+}
 
 // All values from the mockup (GridFocus). `area` is the region below the title bar and toolbar.
 export const TITLE_BAR_H = 44
@@ -42,6 +61,16 @@ const STRIP_H = 104
 const STRIP_GAP = 10
 const STRIP_BOTTOM = 12
 const STRIP_ABOVE = 24
+
+// Subagents (mockups SubFamily and SubFocus).
+const PANEL_GAP = 22
+const PANEL_H = 176
+const PANEL_READING_H = 316
+/** A child tile is 132 wide with a 2 px margin for its ring. */
+export const CHILD_TILE_W = 132
+const CHILD_COL_W = CHILD_TILE_W + 4
+const CHILD_COL_GAP = 10
+const READER_GAP = 16
 
 const FOOTER = { tile: 66, strip: 46, split: 48, full: 0 } as const
 /** Inset between a tile's screen edge and the (scaled) terminal inside it. */
@@ -97,46 +126,81 @@ export function paneInnerSize(
 
 function gridPlacements(
   order: SessionId[],
-  area: Area
+  area: Area,
+  kids?: KidsView
 ): {
   byId: Record<SessionId, Placement>
   contentHeight: number
+  familyPanel: Rect | null
 } {
   const w = Math.max(1, Math.floor((area.w - 2 * SIDE - (GRID_COLS - 1) * GRID_GAP) / GRID_COLS))
   const h = Math.round(w * TILE_ASPECT)
   const byId: Record<SessionId, Placement> = {}
+  // An opened family puts a panel under its row; the rows below move down by its height.
+  const openAt = kids?.open && kids.withKids.has(kids.open) ? order.indexOf(kids.open) : -1
+  const openRow = openAt < 0 ? -1 : Math.floor(openAt / GRID_COLS)
+  const panelH = openRow < 0 ? 0 : kids?.reading ? PANEL_READING_H : PANEL_H
+  const shift = openRow < 0 ? 0 : PANEL_GAP + panelH
   order.forEach((id, i) => {
     const col = i % GRID_COLS
     const row = Math.floor(i / GRID_COLS)
+    const y = GRID_TOP + row * (h + GRID_GAP) + (openRow >= 0 && row > openRow ? shift : 0)
     byId[id] = {
-      rect: { x: SIDE + col * (w + GRID_GAP), y: GRID_TOP + row * (h + GRID_GAP), w, h },
+      rect: { x: SIDE + col * (w + GRID_GAP), y, w, h },
       role: 'tile',
       footer: FOOTER.tile
     }
   })
   const rows = Math.ceil(order.length / GRID_COLS)
-  const contentHeight = rows === 0 ? 0 : GRID_TOP + rows * h + (rows - 1) * GRID_GAP + GRID_BOTTOM
-  return { byId, contentHeight }
+  const contentHeight =
+    rows === 0 ? 0 : GRID_TOP + rows * h + (rows - 1) * GRID_GAP + shift + GRID_BOTTOM
+  const familyPanel =
+    openRow < 0
+      ? null
+      : {
+          x: SIDE,
+          y: GRID_TOP + openRow * (h + GRID_GAP) + h + PANEL_GAP,
+          w: area.w - 2 * SIDE,
+          h: panelH
+        }
+  return { byId, contentHeight, familyPanel }
 }
 
 export function computePlacements(
   layout: Layout,
   order: SessionId[],
-  area: Area
-): {
-  byId: Record<SessionId, Placement>
-  emptySlot: { side: Side; rect: Rect } | null
-  contentHeight: number
-} {
-  if (layout.mode === 'grid') return { ...gridPlacements(order, area), emptySlot: null }
+  area: Area,
+  kids?: KidsView
+): Placements {
+  if (layout.mode === 'grid')
+    return {
+      ...gridPlacements(order, area, kids),
+      emptySlot: null,
+      childColumn: null,
+      reader: null
+    }
 
   const byId: Record<SessionId, Placement> = {}
   const known = new Set(order)
   let emptySlot: { side: Side; rect: Rect } | null = null
+  let childColumn: Rect | null = null
+  let reader: Rect | null = null
 
   if (layout.mode === 'full') {
-    if (known.has(layout.id))
-      byId[layout.id] = { rect: paneRect('full', 'left', area), role: 'pane', footer: FOOTER.full }
+    if (known.has(layout.id)) {
+      const rect = paneRect('full', 'left', area)
+      if (kids?.withKids.has(layout.id)) {
+        // The pane gives up a column for the child tiles, and half of the rest to the reader.
+        childColumn = { ...rect, x: rect.x + rect.w - CHILD_COL_W, w: CHILD_COL_W }
+        rect.w = Math.max(1, rect.w - CHILD_COL_W - CHILD_COL_GAP)
+        if (kids.open === layout.id && kids.reading) {
+          const w = Math.max(1, Math.floor((rect.w - READER_GAP) / 2))
+          reader = { ...rect, x: rect.x + w + READER_GAP, w }
+          rect.w = w
+        }
+      }
+      byId[layout.id] = { rect, role: 'pane', footer: FOOTER.full }
+    }
   } else {
     for (const side of ['left', 'right'] as const) {
       const id = layout[side]
@@ -169,5 +233,5 @@ export function computePlacements(
     }
   })
 
-  return { byId, emptySlot, contentHeight: area.h }
+  return { byId, emptySlot, contentHeight: area.h, familyPanel: null, childColumn, reader }
 }

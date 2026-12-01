@@ -100,10 +100,50 @@ Each session's status is a small state machine in `src/shared/status.ts`, fed by
 When the two disagree the app leans to Needs input, because showing Working or Idle while
 Claude is waiting for you is the failure that matters.
 
-A new session starts Idle. Claude Code does not run HTTP hooks for `SessionStart`, so nothing
-reports startup.
+A new session starts Idle. Claude Code does not run HTTP hooks for `SessionStart`, so that one is
+a command hook: a PowerShell one-liner that forwards the hook's JSON to the same server with
+`curl.exe`. It is what tells the app which transcript a started or resumed session uses.
+
+## How context usage is derived
+
+Each tile and the focus header show how full the session's context window is, for example
+`478k · 48%`. The meter turns amber at 75% and red at 90%.
+
+- The token count is read from the session's own transcript (the `.jsonl` file under
+  `~/.claude/projects/`, whose path Claude Code sends with every hook). It is the input side of
+  the latest main-thread reply: fresh, cache-written and cache-read tokens. Subagent replies are
+  ignored. The file is only read, and only if it is a `.jsonl` inside Claude's data folder.
+- It refreshes about 0.3 s after a session starts or is resumed, after a tool call and at the end
+  of a turn. A brand new session shows nothing until its first reply.
+- The percentage is an estimate. Transcripts do not record the window size, so the app assumes
+  200k tokens unless the model is known to run with a 1M window, its name carries `[1m]`, or the
+  usage is already above 200k. See `src/shared/context.ts`.
+
+## Subagents
+
+When a session starts subagents, they show as read-only children of its tile. A subagent only
+takes instructions from its parent, so there is nowhere to type.
+
+- Grid: the tile looks like a stack and gets a count button. The button opens a panel under that
+  row with a small tile per subagent; clicking one shows its transcript in the panel.
+- Focus (full width): the pane gives up a narrow column of child tiles on the right. Clicking one
+  docks its transcript beside the pane. Strip tiles show a count badge. A session without
+  subagents keeps the full width.
+- The transcript view lists the task, what the subagent said, the tools it ran and the first
+  lines of each command's output (the latest 300 entries). It refreshes while the subagent runs.
+
+Where it comes from: Claude Code writes each subagent next to the session's transcript, as
+`<session>/subagents/agent-<id>.jsonl` with a `.meta.json` (type, description, finished). The app
+lists that folder after a `SubagentStart` or `SubagentStop` hook, a tool call or the end of a
+turn, and every 2 s while a subagent is running. Only subagents started after the app launched
+the session are listed, so resuming an old session does not bring back its earlier ones. The
+files are only read. See `src/shared/subagents.ts` and `src/main/subagents.ts`.
 
 ## Known limits
+
+- Subagent tiles are not live terminals: Claude Code runs subagents inside the parent's process,
+  so there is no terminal to show, only the transcript. In split view the count shows in the
+  header but there is no child column; switch to full width to see the children.
 
 - A newly launched session shows Idle even while a startup dialog is open (for example the
   "trust this folder" question in a new directory, whose default choice is "No, exit"). A new

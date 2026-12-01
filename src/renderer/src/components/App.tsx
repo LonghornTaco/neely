@@ -1,9 +1,11 @@
 import { useEffect } from 'react'
+import { APP_NAME } from '@shared/appName'
 import { TITLE_BAR_H, WINDOW_BUTTONS_W } from '../geometry'
 import { MORPH_EASE, MORPH_MS } from '../theme'
 import { initStore } from '../store'
 import { Toolbar } from './Toolbar'
 import { TileLayer } from './TileLayer'
+import { ConfirmDialog } from './ConfirmDialog'
 
 /** Files dropped anywhere but a pane must not make the window navigate to them. */
 function useBlockStrayDrops(): void {
@@ -36,7 +38,7 @@ function TitleBar(): React.JSX.Element {
           <rect x="1.5" y="9.5" width="5" height="5" rx="1" />
           <rect x="9.5" y="9.5" width="5" height="5" rx="1" />
         </svg>
-        Agent Manager
+        {APP_NAME}
       </div>
     </div>
   )
@@ -53,6 +55,7 @@ export default function App(): React.JSX.Element {
       <TitleBar />
       <Toolbar />
       <TileLayer />
+      <ConfirmDialog />
     </div>
   )
 }

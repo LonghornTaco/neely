@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto'
+import type { ContextUsage } from '@shared/context'
+import { sameSubagents, type SubagentInfo, type TranscriptEntry } from '@shared/subagents'
 import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
 import { initialStatus, reduceStatus, type StatusEvent, type StatusState } from '@shared/status'
 import type { AgentAdapter } from './adapters/types'
@@ -19,6 +21,24 @@ export type PtyFactory = (
   opts: { cwd: string; cols: number; rows: number; env: Record<string, string> }
 ) => PtyLike
 
+/**
+ * Hooks after which the files on disk are worth another look: the transcript holds a new reply
+ * (or is about to), or a subagent has started or finished.
+ */
+const REFRESH_HOOKS = new Set([
+  'SessionStart',
+  'SubagentStart',
+  'SubagentStop',
+  'Stop',
+  'PostToolUse',
+  'PostToolUseFailure',
+  'PreToolUse'
+])
+/** Wait this long after a hook before reading, so Claude has written the reply to disk. */
+export const CONTEXT_READ_DELAY_MS = 300
+/** While a subagent is running, look again this often: nothing else reports that it finished. */
+export const SUBAGENT_POLL_MS = 2000
+
 export interface SessionManagerDeps {
   ptyFactory: PtyFactory
   shell: { file: string; baseArgs: string[] }
@@ -31,12 +51,23 @@ export interface SessionManagerDeps {
   emitData(id: SessionId, data: string): void
   emitUpdated(info: SessionInfo): void
   emitRemoved(id: SessionId): void
+  /** Reads context usage from a transcript; omitted means context is not tracked. */
+  readContext?(transcriptPath: string): Promise<ContextUsage | null>
+  /** Lists the subagents started since `since`; omitted means subagents are not tracked. */
+  listSubagents?(transcriptPath: string, since: number): Promise<SubagentInfo[]>
+  /** Reads one subagent's transcript for the read-only view. */
+  readSubagentTranscript?(transcriptPath: string, agentId: string): Promise<TranscriptEntry[]>
 }
 
 interface Session {
   info: SessionInfo
   pty: PtyLike
   state: StatusState
+  /** When the app started it: older subagents belong to earlier runs of a resumed session. */
+  launchedAt: number
+  transcriptPath?: string
+  refreshTimer?: ReturnType<typeof setTimeout>
+  subagentsReadAt: number
 }
 
 export class SessionManager {
@@ -59,6 +90,8 @@ export class SessionManager {
     const session: Session = {
       pty,
       state,
+      launchedAt: d.now(),
+      subagentsReadAt: 0,
       info: {
         id,
         dirName: dir.name,
@@ -78,7 +111,17 @@ export class SessionManager {
     })
     pty.onExit(() => {
       if (this.sessions.get(id) !== session || session.info.ended) return
-      session.info = { ...session.info, ended: true, status: 'idle', statusSince: d.now() }
+      // its subagents died with it: none is left running
+      const subagents = session.info.subagents?.map((k) =>
+        k.status === 'working' ? { ...k, status: 'finished' as const, endedAt: d.now() } : k
+      )
+      session.info = {
+        ...session.info,
+        ended: true,
+        status: 'idle',
+        statusSince: d.now(),
+        ...(subagents ? { subagents } : {})
+      }
       d.emitUpdated({ ...session.info })
     })
     return { ...session.info }
@@ -86,13 +129,64 @@ export class SessionManager {
 
   handleHook(e: HookEvent): void {
     const s = this.live(e.sessionId)
-    if (s)
-      this.apply(s, {
-        type: 'hook',
-        name: e.name,
-        notificationType: e.notificationType,
-        at: this.deps.now()
-      })
+    if (!s) return
+    this.apply(s, {
+      type: 'hook',
+      name: e.name,
+      notificationType: e.notificationType,
+      at: this.deps.now()
+    })
+    if (e.transcriptPath && e.transcriptPath !== s.transcriptPath) {
+      // A different conversation (/clear, /resume): the old figures no longer apply.
+      s.transcriptPath = e.transcriptPath
+      if (s.info.context || s.info.subagents?.length) {
+        s.info = { ...s.info, context: undefined, subagents: undefined }
+        this.deps.emitUpdated({ ...s.info })
+      }
+    }
+    if (REFRESH_HOOKS.has(e.name)) this.scheduleRefresh(s)
+  }
+
+  /** One pending read per session: a burst of hooks reads the files once. */
+  private scheduleRefresh(s: Session): void {
+    if (!s.transcriptPath) return
+    clearTimeout(s.refreshTimer)
+    s.refreshTimer = setTimeout(() => {
+      void this.refreshContext(s)
+      void this.refreshSubagents(s)
+    }, CONTEXT_READ_DELAY_MS)
+  }
+
+  private async refreshSubagents(s: Session): Promise<void> {
+    const { listSubagents } = this.deps
+    if (!listSubagents || !s.transcriptPath) return
+    const from = s.transcriptPath
+    s.subagentsReadAt = this.deps.now()
+    const kids = await listSubagents(from, s.launchedAt).catch(() => null)
+    if (!kids || this.sessions.get(s.info.id) !== s || s.transcriptPath !== from) return
+    if (sameSubagents(s.info.subagents, kids)) return
+    s.info = { ...s.info, subagents: kids }
+    this.deps.emitUpdated({ ...s.info })
+  }
+
+  /** The read-only transcript of one of a session's subagents; empty if unknown. */
+  async subagentTranscript(id: SessionId, agentId: string): Promise<TranscriptEntry[]> {
+    const s = this.sessions.get(id)
+    const { readSubagentTranscript } = this.deps
+    if (!s?.transcriptPath || !readSubagentTranscript) return []
+    if (!s.info.subagents?.some((k) => k.id === agentId)) return []
+    return readSubagentTranscript(s.transcriptPath, agentId).catch(() => [])
+  }
+
+  private async refreshContext(s: Session): Promise<void> {
+    const { readContext } = this.deps
+    if (!readContext || !s.transcriptPath) return
+    const usage = await readContext(s.transcriptPath).catch(() => null)
+    if (!usage || this.sessions.get(s.info.id) !== s || s.info.ended) return
+    const prev = s.info.context
+    if (prev && prev.tokens === usage.tokens && prev.model === usage.model) return
+    s.info = { ...s.info, context: usage }
+    this.deps.emitUpdated({ ...s.info })
   }
 
   write(id: SessionId, data: string): void {
@@ -113,7 +207,12 @@ export class SessionManager {
 
   tick(): void {
     const at = this.deps.now()
-    for (const s of this.sessions.values()) if (!s.info.ended) this.apply(s, { type: 'tick', at })
+    for (const s of this.sessions.values()) {
+      if (s.info.ended) continue
+      this.apply(s, { type: 'tick', at })
+      const running = s.info.subagents?.some((k) => k.status === 'working')
+      if (running && at - s.subagentsReadAt >= SUBAGENT_POLL_MS) void this.refreshSubagents(s)
+    }
   }
 
   /**
@@ -123,6 +222,7 @@ export class SessionManager {
   async close(id: SessionId): Promise<void> {
     const s = this.sessions.get(id)
     if (!s) return
+    clearTimeout(s.refreshTimer)
     try {
       if (!s.info.ended) {
         s.info = { ...s.info, ended: true }

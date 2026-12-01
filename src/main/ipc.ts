@@ -3,6 +3,7 @@ import { IPC, type DirEntry, type SessionInfo } from '@shared/types'
 import { loadDirs, saveDirs } from './config'
 import type { SessionManager } from './sessionManager'
 import { isNonEmptyString } from '@shared/validate'
+import { isAgentId } from '@shared/subagents'
 import { confirmBusy } from './dialogs'
 import { isAllowedExternalUrl, isDirEntryList, isLaunchMode, isTerminalDim } from './ipcValidation'
 
@@ -74,7 +75,11 @@ export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
     if (!isNonEmptyString(id)) throw new Error('Invalid session id')
     if (
       manager.isBusy(id) &&
-      !(await confirmBusy(getWindow(), 'This session is still busy. Close it anyway?', 'Close'))
+      !(await confirmBusy(getWindow(), {
+        title: 'Close this session?',
+        message: 'It is still busy. Closing it ends the agent and anything it is running.',
+        confirmLabel: 'Close session'
+      }))
     )
       return false
     try {
@@ -89,6 +94,10 @@ export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
   ipcMain.on(IPC.focused, (_e, id: unknown) => {
     if (isNonEmptyString(id)) manager.focused(id)
   })
+
+  ipcMain.handle(IPC.subagentTranscript, (_e, id: unknown, agentId: unknown) =>
+    isNonEmptyString(id) && isAgentId(agentId) ? manager.subagentTranscript(id, agentId) : []
+  )
 
   ipcMain.handle(IPC.clipboardText, () => clipboard.readText())
 

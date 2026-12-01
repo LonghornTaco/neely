@@ -40,21 +40,30 @@ describe('buildHookSettings', () => {
     for (const e of ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest'])
       expect(s[e][0].matcher).toBe('*')
   })
-  it('does not register SessionStart (HTTP hooks unsupported there)', () => {
-    expect(s.SessionStart).toBeUndefined()
+  it('registers SessionStart as a PowerShell command hook that posts stdin to the server', () => {
+    expect(s.SessionStart).toHaveLength(1)
+    expect(s.SessionStart[0].matcher).toBe('startup|resume|clear')
+    const h = s.SessionStart[0].hooks[0] as unknown as Record<string, unknown>
+    expect(h).toMatchObject({ type: 'command', shell: 'powershell', timeout: 5 })
+    expect(h.command).toBe(
+      `$input | curl.exe -s -m 3 -o NUL -X POST -H "${SESSION_HEADER}: $env:AGENT_MANAGER_SESSION" ` +
+        `-H "${SECRET_HEADER}: $env:AGENT_MANAGER_SECRET" -H "Content-Type: application/json" ` +
+        `--data-binary '@-' http://127.0.0.1:5123/hook/SessionStart`
+    )
   })
-  it('every handler has type, headers and allowedEnvVars', () => {
-    for (const groups of Object.values(s))
-      for (const g of groups)
-        for (const h of g.hooks) {
-          expect(h.type).toBe('http')
-          expect(h.headers).toEqual({
-            [SESSION_HEADER]: '$AGENT_MANAGER_SESSION',
-            [SECRET_HEADER]: '$AGENT_MANAGER_SECRET'
-          })
-          expect(h.allowedEnvVars).toEqual(['AGENT_MANAGER_SESSION', 'AGENT_MANAGER_SECRET'])
-          expect(h.timeout).toBe(5)
-        }
+  it('every http handler has type, headers and allowedEnvVars', () => {
+    for (const [event, groups] of Object.entries(s))
+      if (event !== 'SessionStart')
+        for (const g of groups)
+          for (const h of g.hooks) {
+            expect(h.type).toBe('http')
+            expect(h.headers).toEqual({
+              [SESSION_HEADER]: '$AGENT_MANAGER_SESSION',
+              [SECRET_HEADER]: '$AGENT_MANAGER_SECRET'
+            })
+            expect(h.allowedEnvVars).toEqual(['AGENT_MANAGER_SESSION', 'AGENT_MANAGER_SECRET'])
+            expect(h.timeout).toBe(5)
+          }
   })
   it('appends app groups after user groups', () => {
     const userGroup = { hooks: [{ type: 'command', command: 'echo hi' }] }

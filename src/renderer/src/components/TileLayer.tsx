@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { activeId, paneIds, type Layout } from '@shared/layout'
 import type { SessionId, Side } from '@shared/types'
-import { computePlacements } from '../geometry'
+import { computePlacements, type KidsView } from '../geometry'
 import { terminals } from '../terminal/registry'
 import { useStore } from '../store'
 import { Tile } from './Tile'
 import { FocusHeader } from './FocusHeader'
 import { EmptySlot } from './EmptySlot'
+import { ChildColumn, FamilyPanel } from './Subagents'
 
 const RESIZE_SETTLE_MS = 100
 
@@ -75,6 +76,7 @@ export function TileLayer(): React.JSX.Element {
   const order = useStore((s) => s.order)
   const layout = useStore((s) => s.layout)
   const area = useStore((s) => s.area)
+  const family = useStore((s) => s.family)
   const resizing = useStageSize(stageRef)
   usePaneFocus(layout)
 
@@ -84,7 +86,23 @@ export function TileLayer(): React.JSX.Element {
   const isGrid = layout.mode === 'grid'
   const offsetY = isGrid ? 0 : gridScroll
 
-  const { byId, emptySlot, contentHeight } = computePlacements(layout, order, area)
+  // Sessions with subagents get a stack and a count; one family at a time can be opened.
+  const familyParent = family ? sessions[family.parent] : undefined
+  const selectedKid = familyParent?.subagents?.some((k) => k.id === family?.child)
+    ? (family?.child ?? null)
+    : null
+  const kidsView: KidsView = {
+    withKids: new Set(order.filter((id) => (sessions[id]?.subagents?.length ?? 0) > 0)),
+    open: familyParent?.id ?? null,
+    reading: selectedKid !== null
+  }
+  const { byId, emptySlot, contentHeight, familyPanel, childColumn, reader } = computePlacements(
+    layout,
+    order,
+    area,
+    kidsView
+  )
+  const focused = layout.mode === 'full' ? sessions[layout.id] : undefined
   const innerHeight = isGrid ? contentHeight : Math.max(contentHeight, offsetY + area.h)
 
   return (
@@ -114,6 +132,18 @@ export function TileLayer(): React.JSX.Element {
               />
             )
           })}
+          {familyPanel && familyParent && (
+            <FamilyPanel parent={familyParent} rect={familyPanel} selectedId={selectedKid} />
+          )}
+          {childColumn && focused && (
+            <ChildColumn
+              parent={focused}
+              column={childColumn}
+              reader={reader}
+              selectedId={focused.id === familyParent?.id ? selectedKid : null}
+              offsetY={offsetY}
+            />
+          )}
         </div>
       </div>
       {emptySlot && layout.mode === 'split' && (

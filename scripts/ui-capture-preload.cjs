@@ -2,6 +2,37 @@
 const { contextBridge } = require('electron')
 
 const now = Date.now()
+const kid = (id, type, description, status, age, took) => ({
+  id,
+  type,
+  description,
+  status,
+  startedAt: now - age,
+  ...(status === 'finished' ? { endedAt: now - age + took } : {})
+})
+// subagents by session index: three (one finished), none, one running, two finished
+const SUBAGENTS = {
+  0: [
+    kid('k1', 'Explore', 'Find every order lookup by customer', 'finished', 4 * 60e3, 48e3),
+    kid('k2', 'test-runner', 'Run the order service tests', 'working', 61e3),
+    kid('k3', 'code-reviewer', 'Review the migration diff', 'working', 22e3)
+  ],
+  2: [kid('k4', 'Plan', 'Design the staging queue layout', 'working', 40e3)],
+  3: [
+    kid('k5', 'Explore', 'List pages that mention v2', 'finished', 9 * 60e3, 60e3),
+    kid('k6', 'general-purpose', 'Rewrite the install guide', 'finished', 8 * 60e3, 3 * 60e3)
+  ]
+}
+const KID_TRANSCRIPT = [
+  { kind: 'task', text: 'Run the order service tests and report which ones fail and why.' },
+  { kind: 'read', text: 'src/orders/OrderRepository.ts' },
+  { kind: 'search', text: '"findByCustomer" in src/' },
+  { kind: 'bash', text: 'npm test -- orders' },
+  { kind: 'out', text: 'Tests: 41 passed, 2 failed, 96 total\n(12 more lines)' },
+  { kind: 'note', text: 'Two failures are in the pagination path, not the index change.' },
+  { kind: 'edit', text: 'src/orders/pagination.test.ts' },
+  { kind: 'tool', text: 'WebFetch: https://example.com/docs/pagination' }
+]
 const SESSIONS = [
   ['checkout-api', 'waiting', 2 * 60e3],
   ['web-storefront', 'working', 14e3],
@@ -19,7 +50,19 @@ const SESSIONS = [
   agentLabel: 'Claude Code',
   status,
   statusSince: now - age,
-  ended: i === 7
+  ended: i === 7,
+  // context meter samples: low, mid, amber, red, and none yet
+  context: [
+    { tokens: 41000, model: 'claude-sonnet-5-5' },
+    { tokens: 477703, model: 'claude-fable-5-2' },
+    { tokens: 158000, model: 'claude-sonnet-5-5' },
+    { tokens: 930000, model: 'claude-fable-5-2' },
+    undefined,
+    { tokens: 12000, model: 'claude-fable-5-2' },
+    { tokens: 96000, model: 'claude-opus-5-5' },
+    undefined
+  ][i],
+  subagents: SUBAGENTS[i]
 }))
 
 const ESC = '\x1b['
@@ -74,6 +117,9 @@ function transcript(s, i) {
 const DIRS = SESSIONS.slice(0, 3).map((s) => ({ id: s.id, name: s.dirName, path: s.dirPath }))
 
 let dataCbs = []
+let confirmListener = null
+const confirmAnswers = []
+
 const am = {
   listDirs: async () => DIRS,
   saveDirs: async () => {},
@@ -96,6 +142,7 @@ const am = {
   readClipboardText: async () => '',
   pathForFile: () => '',
   openExternal: () => {},
+  subagentTranscript: async () => KID_TRANSCRIPT,
   onData: (cb) => {
     dataCbs.push(cb)
     return () => {
@@ -103,7 +150,17 @@ const am = {
     }
   },
   onUpdated: () => () => {},
-  onRemoved: () => () => {}
+  onRemoved: () => () => {},
+  onConfirm: (cb) => {
+    confirmListener = cb
+    return () => {}
+  },
+  answerConfirm: (id, ok) => {
+    confirmAnswers.push({ id, ok })
+  },
+  // capture-only helpers: raise a confirm dialog and read back the answers
+  __ask: (req) => confirmListener && confirmListener(req),
+  __answers: () => confirmAnswers.slice()
 }
 
 contextBridge.exposeInMainWorld('am', am)

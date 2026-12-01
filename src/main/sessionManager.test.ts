@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { SessionManager, type PtyLike } from './sessionManager'
+import {
+  CONTEXT_READ_DELAY_MS,
+  SUBAGENT_POLL_MS,
+  SessionManager,
+  type PtyLike
+} from './sessionManager'
 import { HOOK_GRACE_MS, QUIET_MS } from '@shared/status'
 import { SESSION_ENV, SECRET_ENV } from './adapters/claude'
 import type { AgentAdapter } from './adapters/types'
@@ -322,5 +327,191 @@ describe('SessionManager', () => {
     c.m.resize('nope', 1, 1)
     expect(c.ptys[0].written).toEqual(['a'])
     expect(c.ptys[0].resized).toHaveLength(1)
+  })
+  describe('context usage', () => {
+    const usage = { tokens: 12345, model: 'claude-fable-5-2' }
+    function withContext(read: (p: string) => Promise<typeof usage | null>) {
+      const c2 = setup()
+      const readContext = vi.fn(read)
+      const m = new SessionManager({ ...c2.deps, readContext })
+      return { ...c2, m, readContext }
+    }
+
+    it('reads the transcript once after a burst of hooks and emits the usage', async () => {
+      vi.useFakeTimers()
+      try {
+        const x = withContext(async () => usage)
+        const { id } = x.m.launch(dir, 'new', 80, 24)
+        x.m.handleHook({ sessionId: id, name: 'PreToolUse', transcriptPath: 'T.jsonl' })
+        x.m.handleHook({ sessionId: id, name: 'PostToolUse' })
+        x.m.handleHook({ sessionId: id, name: 'Stop' })
+        expect(x.readContext).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.readContext).toHaveBeenCalledTimes(1)
+        expect(x.readContext).toHaveBeenCalledWith('T.jsonl')
+        expect(x.m.list()[0].context).toEqual(usage)
+        expect(x.updates.at(-1)?.context).toEqual(usage)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('does not emit again when unchanged, and keeps the usage through status changes', async () => {
+      vi.useFakeTimers()
+      try {
+        const x = withContext(async () => usage)
+        const { id } = x.m.launch(dir, 'new', 80, 24)
+        x.m.handleHook({ sessionId: id, name: 'Stop', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        const n = x.updates.length
+        x.m.handleHook({ sessionId: id, name: 'Stop' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.updates).toHaveLength(n)
+        x.m.handleHook({ sessionId: id, name: 'UserPromptSubmit' })
+        expect(x.m.list()[0]).toMatchObject({ status: 'working', context: usage })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('reads at SessionStart, and drops the figure when the transcript changes', async () => {
+      vi.useFakeTimers()
+      try {
+        const x = withContext(async (p) => (p === 'old.jsonl' ? usage : null))
+        const { id } = x.m.launch(dir, 'resume', 80, 24)
+        x.m.handleHook({ sessionId: id, name: 'SessionStart', transcriptPath: 'old.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.m.list()[0]).toMatchObject({ status: 'idle', context: usage })
+        x.m.handleHook({ sessionId: id, name: 'SessionStart', transcriptPath: 'new.jsonl' })
+        expect(x.m.list()[0].context).toBeUndefined()
+        expect(x.updates.at(-1)?.context).toBeUndefined()
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.m.list()[0].context).toBeUndefined()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('does nothing without a transcript path, on a failed read, or after close', async () => {
+      vi.useFakeTimers()
+      try {
+        const x = withContext(async () => {
+          throw new Error('unreadable')
+        })
+        const { id } = x.m.launch(dir, 'new', 80, 24)
+        x.m.handleHook({ sessionId: id, name: 'Stop' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.readContext).not.toHaveBeenCalled()
+        x.m.handleHook({ sessionId: id, name: 'Stop', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.readContext).toHaveBeenCalledTimes(1)
+        expect(x.m.list()[0].context).toBeUndefined()
+        x.m.handleHook({ sessionId: id, name: 'Stop' })
+        await x.m.close(id)
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.readContext).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+  describe('subagents', () => {
+    const kid = (status: 'working' | 'finished') => ({
+      id: 'k1',
+      type: 'Explore',
+      description: 'Find lookups',
+      status,
+      startedAt: 1000,
+      ...(status === 'finished' ? { endedAt: 2000 } : {})
+    })
+    function withKids(list: () => ReturnType<typeof kid>[]) {
+      const c2 = setup()
+      const listSubagents = vi.fn(async (_p: string, _since: number) => list())
+      const readSubagentTranscript = vi.fn(async (_p: string, _id: string) => [
+        { kind: 'task' as const, text: 'Find lookups' }
+      ])
+      const m = new SessionManager({ ...c2.deps, listSubagents, readSubagentTranscript })
+      return { ...c2, m, listSubagents, readSubagentTranscript }
+    }
+
+    it('lists them after a subagent hook, with the launch time as the cutoff', async () => {
+      vi.useFakeTimers()
+      try {
+        const x = withKids(() => [kid('working')])
+        const { id } = x.m.launch(dir, 'new', 80, 24)
+        x.m.handleHook({ sessionId: id, name: 'SubagentStart', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.listSubagents).toHaveBeenCalledWith('T.jsonl', 1000)
+        expect(x.m.list()[0].subagents).toEqual([kid('working')])
+        expect(x.updates.at(-1)?.subagents).toEqual([kid('working')])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('keeps looking while one is running, and stops once all have finished', async () => {
+      vi.useFakeTimers()
+      try {
+        let status: 'working' | 'finished' = 'working'
+        const x = withKids(() => [kid(status)])
+        const { id } = x.m.launch(dir, 'new', 80, 24)
+        x.m.handleHook({ sessionId: id, name: 'SubagentStart', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.listSubagents).toHaveBeenCalledTimes(1)
+        x.m.tick()
+        expect(x.listSubagents).toHaveBeenCalledTimes(1) // read a moment ago
+        status = 'finished'
+        x.advance(SUBAGENT_POLL_MS)
+        x.m.tick()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(x.listSubagents).toHaveBeenCalledTimes(2)
+        expect(x.m.list()[0].subagents).toEqual([kid('finished')])
+        const n = x.updates.length
+        x.advance(SUBAGENT_POLL_MS)
+        x.m.tick()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(x.listSubagents).toHaveBeenCalledTimes(2)
+        expect(x.updates).toHaveLength(n)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('serves a transcript only for a subagent it has listed', async () => {
+      vi.useFakeTimers()
+      try {
+        const x = withKids(() => [kid('working')])
+        const { id } = x.m.launch(dir, 'new', 80, 24)
+        expect(await x.m.subagentTranscript(id, 'k1')).toEqual([])
+        x.m.handleHook({ sessionId: id, name: 'SubagentStart', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(await x.m.subagentTranscript(id, 'other')).toEqual([])
+        expect(await x.m.subagentTranscript(id, 'k1')).toEqual([
+          { kind: 'task', text: 'Find lookups' }
+        ])
+        expect(x.readSubagentTranscript).toHaveBeenCalledTimes(1)
+        expect(x.readSubagentTranscript).toHaveBeenCalledWith('T.jsonl', 'k1')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('marks running subagents finished when the session ends, and drops them on /clear', async () => {
+      vi.useFakeTimers()
+      try {
+        const x = withKids(() => [kid('working')])
+        const a = x.m.launch(dir, 'new', 80, 24)
+        x.m.handleHook({ sessionId: a.id, name: 'SubagentStart', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        x.m.handleHook({ sessionId: a.id, name: 'SessionStart', transcriptPath: 'new.jsonl' })
+        expect(x.m.list()[0].subagents).toBeUndefined()
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.m.list()[0].subagents).toEqual([kid('working')])
+        x.ptys[0].exitCb()
+        expect(x.m.list()[0].subagents).toMatchObject([{ id: 'k1', status: 'finished' }])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 })

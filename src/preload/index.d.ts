@@ -1,4 +1,5 @@
-import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
+import type { TranscriptEntry } from '@shared/subagents'
+import type { ConfirmRequest, DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
 
 export interface AmApi {
   listDirs(): Promise<DirEntry[]>
@@ -21,9 +22,15 @@ export interface AmApi {
   pathForFile(file: File): string
   /** http and https only; anything else is ignored. */
   openExternal(url: string): void
+  /** The read-only transcript of one of a session's subagents (latest entries). */
+  subagentTranscript(id: SessionId, agentId: string): Promise<TranscriptEntry[]>
   onData(cb: (id: SessionId, data: string) => void): () => void
   onUpdated(cb: (s: SessionInfo) => void): () => void
   onRemoved(cb: (id: SessionId) => void): () => void
+  /** Main asks a yes/no question to show in the app's own dialog. */
+  onConfirm(cb: (req: ConfirmRequest) => void): () => void
+  /** The user's answer to a question from onConfirm. */
+  answerConfirm(id: string, ok: boolean): void
 }
 
 declare global {

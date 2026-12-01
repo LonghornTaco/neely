@@ -24,9 +24,12 @@ const am: AmApi = {
   readClipboardText: () => ipcRenderer.invoke(IPC.clipboardText),
   pathForFile: (file) => webUtils.getPathForFile(file),
   openExternal: (url) => ipcRenderer.send(IPC.openExternal, url),
+  subagentTranscript: (id, agentId) => ipcRenderer.invoke(IPC.subagentTranscript, id, agentId),
   onData: (cb) => subscribe(IPC.data, cb),
   onUpdated: (cb) => subscribe(IPC.updated, cb),
-  onRemoved: (cb) => subscribe(IPC.removed, cb)
+  onRemoved: (cb) => subscribe(IPC.removed, cb),
+  onConfirm: (cb) => subscribe(IPC.confirmAsk, cb),
+  answerConfirm: (id, ok) => ipcRenderer.send(IPC.confirmReply, id, ok)
 }
 
 contextBridge.exposeInMainWorld('am', am)

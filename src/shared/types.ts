@@ -1,17 +1,52 @@
-export type SessionId = string;
-export type Status = 'idle' | 'working' | 'waiting' | 'finished';
-export type LaunchMode = 'new' | 'continue' | 'resume';
-export type Side = 'left' | 'right';
-export interface DirEntry { id: string; name: string; path: string }
+import type { ContextUsage } from './context'
+import type { SubagentInfo } from './subagents'
+
+export type SessionId = string
+export type Status = 'idle' | 'working' | 'waiting' | 'finished'
+export type LaunchMode = 'new' | 'continue' | 'resume'
+export type Side = 'left' | 'right'
+export interface DirEntry {
+  id: string
+  name: string
+  path: string
+}
 export interface SessionInfo {
-  id: SessionId; dirName: string; dirPath: string;
-  agentId: string; agentLabel: string;
-  status: Status; statusSince: number; ended: boolean;
+  id: SessionId
+  dirName: string
+  dirPath: string
+  agentId: string
+  agentLabel: string
+  status: Status
+  statusSince: number
+  ended: boolean
+  /** Context usage of the latest reply, once the session has produced one. */
+  context?: ContextUsage
+  /** Subagents this session has started since the app launched it, oldest first. */
+  subagents?: SubagentInfo[]
 }
 export const IPC = {
-  listDirs: 'dirs:list', saveDirs: 'dirs:save', pickFolder: 'dirs:pick',
-  launch: 'session:launch', write: 'session:write', resize: 'session:resize',
-  close: 'session:close', focused: 'session:focused', list: 'session:list',
-  data: 'session:data', updated: 'session:updated', removed: 'session:removed',
-  clipboardText: 'clipboard:text', openExternal: 'shell:open',
-} as const;
+  listDirs: 'dirs:list',
+  saveDirs: 'dirs:save',
+  pickFolder: 'dirs:pick',
+  launch: 'session:launch',
+  write: 'session:write',
+  resize: 'session:resize',
+  close: 'session:close',
+  focused: 'session:focused',
+  list: 'session:list',
+  data: 'session:data',
+  updated: 'session:updated',
+  removed: 'session:removed',
+  clipboardText: 'clipboard:text',
+  openExternal: 'shell:open',
+  subagentTranscript: 'subagent:transcript',
+  confirmAsk: 'ui:confirm',
+  confirmReply: 'ui:confirm-reply'
+} as const
+/** A yes/no question main asks the renderer to show in the app's own dialog. */
+export interface ConfirmRequest {
+  id: string
+  title: string
+  message: string
+  confirmLabel: string
+}

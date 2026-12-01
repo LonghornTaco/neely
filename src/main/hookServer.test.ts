@@ -89,6 +89,16 @@ describe('hook server', () => {
     expect(r.status).toBe(200)
     expect(events).toHaveLength(1)
   })
+  it('passes on transcript_path from the body, even when the body is cut off', async () => {
+    const { port, events } = await setup()
+    const body = JSON.stringify({
+      transcript_path: 'C:/t/a.jsonl',
+      tool_input: 'x'.repeat(200 * 1024)
+    })
+    const r = await req(port, 'POST', '/hook/PostToolUse', good, Buffer.from(body))
+    expect(r.status).toBe(200)
+    expect(events[0]).toMatchObject({ name: 'PostToolUse', transcriptPath: 'C:/t/a.jsonl' })
+  })
   it('is bound to 127.0.0.1', async () => {
     const s = await startHookServer({ secret: SECRET, onEvent: () => {} })
     closer = s.close

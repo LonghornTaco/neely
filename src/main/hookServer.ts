@@ -1,12 +1,18 @@
 import crypto from 'crypto'
 import http from 'http'
 import type { AddressInfo } from 'net'
+import { extractTranscriptPath } from '@shared/context'
 import { SECRET_HEADER, SESSION_HEADER } from './adapters/claude'
+
+/** Only the start of a hook body is kept: enough to find transcript_path, never the tool input. */
+const BODY_KEEP = 64 * 1024
 
 export interface HookEvent {
   sessionId: string
   name: string
   notificationType?: string
+  /** Where Claude Code says this session's transcript is. Not validated here. */
+  transcriptPath?: string
 }
 
 function secretMatches(expected: string, given: string | undefined): boolean {
@@ -31,8 +37,12 @@ export function startHookServer(opts: {
       res.writeHead(status, { 'Content-Type': 'application/json' })
       res.end(body)
     }
-    // Always drain the body so the client is never left blocked.
-    req.resume()
+    // Always drain the body so the client is never left blocked; keep only its start.
+    let bodyStart = ''
+    req.setEncoding('utf8')
+    req.on('data', (chunk: string) => {
+      if (bodyStart.length < BODY_KEEP) bodyStart += chunk.slice(0, BODY_KEEP - bodyStart.length)
+    })
 
     if (req.method !== 'POST') return reply(405)
     const parts = (req.url ?? '').split('?')[0].split('/').filter(Boolean)
@@ -44,6 +54,8 @@ export function startHookServer(opts: {
     const event: HookEvent = { sessionId, name: parts[1] }
     if (parts[2]) event.notificationType = parts[2]
     req.on('end', () => {
+      const transcriptPath = extractTranscriptPath(bodyStart)
+      if (transcriptPath) event.transcriptPath = transcriptPath
       try {
         opts.onEvent(event)
       } catch (err) {

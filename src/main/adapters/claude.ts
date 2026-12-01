@@ -10,7 +10,14 @@ export const SESSION_HEADER = 'X-AM-Session'
 export const SECRET_HEADER = 'X-AM-Secret'
 
 const SETTINGS_FILE = 'claude-hooks.json'
-const PLAIN_EVENTS = ['SessionEnd', 'UserPromptSubmit', 'Stop', 'StopFailure']
+const PLAIN_EVENTS = [
+  'SessionEnd',
+  'UserPromptSubmit',
+  'Stop',
+  'StopFailure',
+  'SubagentStart',
+  'SubagentStop'
+]
 const TOOL_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest']
 const NOTIFICATION_TYPES = [
   'permission_prompt',
@@ -29,6 +36,34 @@ function handler(port: number, suffix: string): unknown {
   }
 }
 
+/**
+ * Claude Code runs only command hooks for SessionStart, so this one forwards the hook's JSON
+ * (stdin) to the hook server with curl.exe, which ships with Windows. PowerShell is named
+ * explicitly because the default shell depends on whether Git Bash is installed. It prints
+ * nothing, so nothing is added to the session's context. Compaction is left out: it can happen
+ * mid-turn, and SessionStart means Idle.
+ */
+function sessionStartGroup(port: number): unknown {
+  const headers = [
+    `${SESSION_HEADER}: $env:${SESSION_ENV}`,
+    `${SECRET_HEADER}: $env:${SECRET_ENV}`,
+    'Content-Type: application/json'
+  ]
+    .map((h) => `-H "${h}"`)
+    .join(' ')
+  return {
+    matcher: 'startup|resume|clear',
+    hooks: [
+      {
+        type: 'command',
+        shell: 'powershell',
+        timeout: 5,
+        command: `$input | curl.exe -s -m 3 -o NUL -X POST ${headers} --data-binary '@-' http://127.0.0.1:${port}/hook/SessionStart`
+      }
+    ]
+  }
+}
+
 export function buildHookSettings(
   port: number,
   userHooks: Record<string, unknown[]> = {}
@@ -40,6 +75,7 @@ export function buildHookSettings(
     matcher: t,
     hooks: [handler(port, `Notification/${t}`)]
   }))
+  app.SessionStart = [sessionStartGroup(port)]
 
   const hooks: Record<string, unknown[]> = {}
   for (const [event, groups] of Object.entries(userHooks)) hooks[event] = [...groups]

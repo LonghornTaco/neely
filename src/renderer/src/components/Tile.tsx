@@ -6,13 +6,15 @@ import { terminals } from '../terminal/registry'
 import { ringFor, statusLook } from '../theme'
 import { useStore } from '../store'
 import { CloseButton } from './CloseButton'
+import { ContextMeter } from './ContextMeter'
+import { KidsIcon } from './KidsIcon'
 
 export function StatusDot({ color, pulse }: { color: string; pulse?: boolean }): React.JSX.Element {
   return <span className={pulse ? 'dot pulse' : 'dot'} style={{ background: color }} />
 }
 
-/** Time in the current status, re-rendered every second. */
-function Age({ since }: { since: number }): React.JSX.Element {
+/** Time since `since`, re-rendered every second. */
+export function Age({ since }: { since: number }): React.JSX.Element {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -60,6 +62,10 @@ export function Tile({
   const hostRef = useRef<HTMLDivElement>(null)
   const dispatchLayout = useStore((s) => s.dispatchLayout)
   const fitPane = useStore((s) => s.fitPane)
+  const toggleFamily = useStore((s) => s.toggleFamily)
+  const familyOpen = useStore((s) => s.family?.parent === id)
+  const kids = info.subagents ?? []
+  const kidsRunning = kids.some((k) => k.status === 'working')
   const natural = useStore((s) => s.natural[id]) ?? terminals.naturalSize(id)
 
   useEffect(() => {
@@ -133,6 +139,8 @@ export function Tile({
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
+      {role === 'tile' && kids.length > 1 && <div className="tile-stack back" />}
+      {role === 'tile' && kids.length > 0 && <div className="tile-stack" />}
       <div className="tile-clip">
         <div className="tile-screen">
           <div
@@ -165,6 +173,7 @@ export function Tile({
               </span>
             )}
             {!isStrip && <Age since={info.statusSince} />}
+            {(!isStrip || showLabel) && <ContextMeter usage={info.context} compact={isStrip} />}
           </div>
         </div>
       </div>
@@ -172,11 +181,31 @@ export function Tile({
         <button
           type="button"
           className="tile-hit"
-          aria-label={`${info.dirName}, ${look.label}`}
+          aria-label={`${info.dirName}, ${look.label}${kids.length > 0 ? `, ${kids.length} ${kids.length === 1 ? 'subagent' : 'subagents'}` : ''}`}
           onClick={() => dispatchLayout({ type: 'pick', id })}
         />
       )}
       {!isPane && <CloseButton info={info} className="close-button tile-close" />}
+      {role === 'tile' && kids.length > 0 && (
+        <button
+          type="button"
+          className={familyOpen ? 'tile-kids on' : 'tile-kids'}
+          style={{ bottom: footer + 8 }}
+          aria-expanded={familyOpen}
+          aria-label={`${familyOpen ? 'Hide' : 'Show'} ${kids.length} ${kids.length === 1 ? 'subagent' : 'subagents'} of ${info.dirName}`}
+          onClick={() => toggleFamily(id)}
+        >
+          <KidsIcon />
+          {kids.length}
+          {kidsRunning && <span className="kid-dot pulse" />}
+        </button>
+      )}
+      {isStrip && kids.length > 0 && (
+        <span className="strip-kids" aria-hidden="true">
+          <KidsIcon size={10} />
+          {kids.length}
+        </span>
+      )}
     </div>
   )
 }

@@ -1,17 +1,22 @@
 import { app, shell, BrowserWindow, dialog, Menu } from 'electron'
+import { homedir } from 'node:os'
+import { sep } from 'node:path'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import { join } from 'path'
 import { electronApp, is } from '@electron-toolkit/utils'
+import { APP_NAME } from '@shared/appName'
 import { IPC } from '@shared/types'
 import icon from '../../resources/icon.png?asset'
 import { createClaudeAdapter } from './adapters/claude'
-import { confirmBusy } from './dialogs'
+import { confirmBusy, registerConfirmReplies } from './dialogs'
 import { startHookServer } from './hookServer'
 import { registerIpc, sendToRenderer } from './ipc'
 import { existsOnPath, isAllowedExternalUrl } from './ipcValidation'
 import { createPtyFactory, killProcessTree } from './pty'
 import { SessionManager } from './sessionManager'
+import { isAllowedTranscriptPath, readLatestContext } from './transcript'
+import { listSubagents, readSubagentTranscript } from './subagents'
 import { isDevToolsToggle } from './shortcuts'
 import { settleWithin, SHUTDOWN_TIMEOUT_MS } from './shutdown'
 import { sessionBaseEnv } from './sessionEnv'
@@ -22,6 +27,8 @@ let manager: SessionManager | null = null
 let hookServer: { close(): Promise<void> } | null = null
 let tickTimer: ReturnType<typeof setInterval> | null = null
 let shuttingDown = false
+/** True while the quit confirmation is on screen, so repeated close clicks do not stack. */
+let quitAsking = false
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -49,8 +56,12 @@ function createWindow(): BrowserWindow {
     if (shuttingDown || !manager?.hasBusy()) return
     const busy = manager.list().filter((s) => manager?.isBusy(s.id)).length
     e.preventDefault()
-    const message = `${busy} session${busy === 1 ? ' is' : 's are'} still busy. Quit and end them?`
-    void confirmBusy(win, message, 'Quit').then((quit) => {
+    if (quitAsking) return
+    quitAsking = true
+    const message = `${busy} session${busy === 1 ? ' is' : 's are'} still busy. Quitting ends ${busy === 1 ? 'it' : 'them'}.`
+    const prompt = { title: `Quit ${APP_NAME}?`, message, confirmLabel: 'Quit' }
+    void confirmBusy(win, prompt).then((quit) => {
+      quitAsking = false
       if (!quit) return
       shuttingDown = true
       app.quit()
@@ -93,6 +104,11 @@ async function startBackend(): Promise<void> {
   fs.mkdirSync(dataDir, { recursive: true })
   adapter.prepare({ dataDir, port: server.port })
 
+  // Transcripts are only read from Claude's own data folders.
+  const transcriptRoots = [homedir() + sep + '.claude', process.env.CLAUDE_CONFIG_DIR].filter(
+    (r): r is string => !!r
+  )
+  const transcriptAllowed = (p: string): boolean => isAllowedTranscriptPath(p, transcriptRoots)
   manager = new SessionManager({
     ptyFactory: createPtyFactory(),
     shell: resolveShell((exe) => existsOnPath(exe, process.env.PATH)),
@@ -104,11 +120,17 @@ async function startBackend(): Promise<void> {
     killTree: killProcessTree,
     emitData: (id, data) => sendToRenderer(mainWindow, IPC.data, id, data),
     emitUpdated: (info) => sendToRenderer(mainWindow, IPC.updated, info),
-    emitRemoved: (id) => sendToRenderer(mainWindow, IPC.removed, id)
+    emitRemoved: (id) => sendToRenderer(mainWindow, IPC.removed, id),
+    readContext: (p) => (transcriptAllowed(p) ? readLatestContext(p) : Promise.resolve(null)),
+    listSubagents: (p, since) =>
+      transcriptAllowed(p) ? listSubagents(p, since) : Promise.resolve([]),
+    readSubagentTranscript: (p, agentId) =>
+      transcriptAllowed(p) ? readSubagentTranscript(p, agentId) : Promise.resolve([])
   })
   tickTimer = setInterval(() => manager?.tick(), 1000)
 
   registerIpc({ manager, configDir: dataDir, getWindow: () => mainWindow })
+  registerConfirmReplies()
 }
 
 app.whenReady().then(async () => {
@@ -122,7 +144,7 @@ app.whenReady().then(async () => {
     // No window yet: without this the app would keep running with nothing on screen.
     console.error('startup failed', err)
     dialog.showErrorBox(
-      'Agent Manager could not start',
+      `${APP_NAME} could not start`,
       err instanceof Error ? err.message : String(err)
     )
     app.quit()

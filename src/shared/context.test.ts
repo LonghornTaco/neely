@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest'
+import {
+  contextPercent,
+  contextWindowFor,
+  extractTranscriptPath,
+  formatTokens,
+  latestContext
+} from './context'
+
+const reply = (usage: object, extra: object = {}): string =>
+  JSON.stringify({ type: 'assistant', message: { model: 'claude-sonnet-5-5', usage }, ...extra })
+
+describe('latestContext', () => {
+  it('sums fresh, cache-written and cache-read input tokens of the last reply', () => {
+    const lines = [
+      reply({ input_tokens: 10, cache_read_input_tokens: 1000 }),
+      JSON.stringify({ type: 'user', message: { content: 'hi' } }),
+      reply({
+        input_tokens: 4,
+        cache_creation_input_tokens: 20,
+        cache_read_input_tokens: 477679,
+        output_tokens: 932
+      })
+    ]
+    expect(latestContext(lines)).toEqual({ tokens: 477703, model: 'claude-sonnet-5-5' })
+  })
+
+  it('skips subagent replies', () => {
+    const lines = [
+      reply({ input_tokens: 5000 }),
+      reply({ input_tokens: 99 }, { isSidechain: true })
+    ]
+    expect(latestContext(lines)?.tokens).toBe(5000)
+  })
+
+  it('skips cut-off and non-JSON lines', () => {
+    const cut = reply({ input_tokens: 777 }).slice(20)
+    expect(latestContext([cut, reply({ input_tokens: 42 }), 'not json "usage"'])?.tokens).toBe(42)
+  })
+
+  it('skips replies with no usable usage', () => {
+    const lines = [reply({ input_tokens: 300 }), reply({ input_tokens: 0 }), reply({})]
+    expect(latestContext(lines)?.tokens).toBe(300)
+  })
+
+  it('returns null when there is no reply', () => {
+    expect(latestContext([])).toBeNull()
+    expect(latestContext([JSON.stringify({ type: 'user', usage: 1 })])).toBeNull()
+  })
+
+  it('ignores non-numeric and negative token fields', () => {
+    const line = reply({
+      input_tokens: 'many',
+      cache_read_input_tokens: -5,
+      cache_creation_input_tokens: 7
+    })
+    expect(latestContext([line])?.tokens).toBe(7)
+  })
+})
+
+describe('contextWindowFor and contextPercent', () => {
+  it('assumes 200k unless something says otherwise', () => {
+    expect(contextWindowFor('claude-sonnet-5-5', 50_000)).toBe(200_000)
+    expect(contextPercent({ tokens: 50_000, model: 'claude-sonnet-5-5' })).toBe(25)
+  })
+
+  it('uses 1M for models known to run with it, a [1m] marker, or usage past 200k', () => {
+    expect(contextWindowFor('claude-fable-5-2', 10)).toBe(1_000_000)
+    expect(contextWindowFor('claude-mythos-5', 10)).toBe(1_000_000)
+    expect(contextWindowFor('claude-sonnet-5-5[1m]', 10)).toBe(1_000_000)
+    expect(contextWindowFor('claude-sonnet-5-5', 200_001)).toBe(1_000_000)
+    expect(contextPercent({ tokens: 477_703, model: 'claude-fable-5-2' })).toBe(48)
+  })
+
+  it('clamps to 0..100', () => {
+    expect(contextPercent({ tokens: 2_000_000, model: 'x' })).toBe(100)
+    expect(contextPercent({ tokens: 0, model: 'x' })).toBe(0)
+  })
+})
+
+describe('formatTokens', () => {
+  it('formats small, thousand and million counts', () => {
+    expect(formatTokens(950)).toBe('950')
+    expect(formatTokens(47_300)).toBe('47k')
+    expect(formatTokens(477_703)).toBe('478k')
+    expect(formatTokens(999_700)).toBe('1.0M')
+    expect(formatTokens(1_240_000)).toBe('1.2M')
+  })
+})
+
+describe('extractTranscriptPath', () => {
+  it('reads the path from a whole body, unescaping backslashes', () => {
+    const body = JSON.stringify({
+      session_id: 's',
+      transcript_path: "C:\\Users\\O'Brien\\.claude\\projects\\p\\a.jsonl",
+      cwd: 'C:\\x'
+    })
+    expect(extractTranscriptPath(body)).toBe("C:\\Users\\O'Brien\\.claude\\projects\\p\\a.jsonl")
+  })
+
+  it('reads the path from a body that is cut off later', () => {
+    const body = JSON.stringify({
+      transcript_path: '/home/u/.claude/projects/p/a.jsonl',
+      big: 'x'.repeat(50)
+    })
+    expect(extractTranscriptPath(body.slice(0, 70))).toBe('/home/u/.claude/projects/p/a.jsonl')
+  })
+
+  it('returns undefined when missing, empty or not a string', () => {
+    expect(extractTranscriptPath('{}')).toBeUndefined()
+    expect(extractTranscriptPath('{"transcript_path":""}')).toBeUndefined()
+    expect(extractTranscriptPath('{"transcript_path":12}')).toBeUndefined()
+    expect(extractTranscriptPath('')).toBeUndefined()
+  })
+})

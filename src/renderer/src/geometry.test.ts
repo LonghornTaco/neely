@@ -153,3 +153,78 @@ describe('coverScale', () => {
     )
   })
 })
+
+describe('subagents', () => {
+  const kids = (open: string | null, reading = false): Parameters<typeof computePlacements>[3] => ({
+    withKids: new Set([a]),
+    open,
+    reading
+  })
+
+  it('grid: nothing changes while no family is open', () => {
+    const plain = computePlacements({ mode: 'grid' }, order8, area)
+    const p = computePlacements({ mode: 'grid' }, order8, area, kids(null))
+    expect(p.byId).toEqual(plain.byId)
+    expect(p.familyPanel).toBeNull()
+  })
+
+  it('grid: an open family puts a 176 panel under its row and moves the rows below down', () => {
+    const plain = computePlacements({ mode: 'grid' }, order8, area)
+    const p = computePlacements({ mode: 'grid' }, order8, area, kids(a))
+    expect(p.familyPanel).toEqual({ x: 24, y: 8 + 250 + 22, w: 1152, h: 176 })
+    expect(p.byId[order8[3]].rect).toEqual(plain.byId[order8[3]].rect)
+    expect(p.byId[order8[4]].rect.y).toBe(plain.byId[order8[4]].rect.y + 22 + 176)
+    expect(p.contentHeight).toBe(plain.contentHeight + 22 + 176)
+  })
+
+  it('grid: the panel is 316 tall while a transcript is open', () => {
+    expect(computePlacements({ mode: 'grid' }, order8, area, kids(a, true)).familyPanel?.h).toBe(
+      316
+    )
+  })
+
+  it('grid: a family without subagents, or one that is gone, opens nothing', () => {
+    expect(computePlacements({ mode: 'grid' }, order8, area, kids(b)).familyPanel).toBeNull()
+    expect(computePlacements({ mode: 'grid' }, order8, area, kids('gone')).familyPanel).toBeNull()
+  })
+
+  it('full: a session without subagents keeps the full width', () => {
+    const p = computePlacements({ mode: 'full', id: b }, order8, area, kids(null))
+    expect(p.byId[b].rect).toEqual(paneRect('full', 'left', area))
+    expect(p.childColumn).toBeNull()
+    expect(p.reader).toBeNull()
+  })
+
+  it('full: a session with subagents gives up a column on the right', () => {
+    const full = paneRect('full', 'left', area)
+    const p = computePlacements({ mode: 'full', id: a }, order8, area, kids(null))
+    expect(p.childColumn).toEqual({ x: 1176 - 136, y: full.y, w: 136, h: full.h })
+    expect(p.byId[a].rect).toEqual({ ...full, w: 1152 - 136 - 10 })
+    expect(p.reader).toBeNull()
+  })
+
+  it('full: an open transcript takes half of the pane, between the pane and the column', () => {
+    const p = computePlacements({ mode: 'full', id: a }, order8, area, kids(a, true))
+    const pane = p.byId[a].rect
+    expect(pane.w).toBe(495)
+    expect(p.reader).toEqual({ ...pane, x: 24 + 495 + 16 })
+    expect(p.reader!.x + p.reader!.w).toBeLessThanOrEqual(p.childColumn!.x - 10)
+  })
+
+  it('full: a transcript chosen for another session does not dock here', () => {
+    const p = computePlacements({ mode: 'full', id: a }, order8, area, {
+      withKids: new Set([a, b]),
+      open: b,
+      reading: true
+    })
+    expect(p.reader).toBeNull()
+    expect(p.childColumn).not.toBeNull()
+  })
+
+  it('split: panes are unchanged', () => {
+    const layout = { mode: 'split', left: a, right: b, active: 'left' } as const
+    const p = computePlacements(layout, order8, area, kids(a, true))
+    expect(p.byId).toEqual(computePlacements(layout, order8, area).byId)
+    expect(p.childColumn).toBeNull()
+  })
+})

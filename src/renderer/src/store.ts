@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { initialLayout, reduceLayout, type Layout, type LayoutAction } from '@shared/layout'
-import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
+import type { ConfirmRequest, DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
 import { colsRowsFor, terminals } from './terminal/registry'
 import { paneInnerSize, TITLE_BAR_H, TOOLBAR_H, type Area } from './geometry'
 import { singleFlight } from './singleFlight'
@@ -16,6 +16,13 @@ interface Store {
   dirsLoaded: boolean
   launcherOpen: boolean
   error: string | null
+  /** The question main is waiting on, shown as the app's confirm dialog. */
+  confirm: ConfirmRequest | null
+  /**
+   * The family the user has opened: `parent`'s subagents are listed (grid panel) and `child`,
+   * if set, is the subagent whose read-only transcript is shown.
+   */
+  family: { parent: SessionId; child: string | null } | null
   /** The stage (below the toolbar) in px; geometry is computed against it. */
   area: Area
   /** Size each terminal was last fitted to (its pty size), mirrored from the registry. */
@@ -25,8 +32,16 @@ interface Store {
   addSession(info: SessionInfo): void
   removeSession(id: SessionId): void
   setArea(area: Area): void
+  /** Grid: show or hide the subagents of a session. */
+  toggleFamily(parent: SessionId): void
+  /** Show a subagent's transcript; picking the one already shown (or null) closes it. */
+  pickChild(parent: SessionId, child: string | null): void
   setLauncherOpen(open: boolean): void
   setError(error: string | null): void
+  /** Show a question from main. One at a time: a question already open is answered "no". */
+  askConfirm(req: ConfirmRequest): void
+  /** Answer the open question and close the dialog. */
+  answerConfirm(ok: boolean): void
   /** Read the directory list from main; on failure show the error and keep dirsLoaded false. */
   loadDirs(): Promise<void>
   /** Replace the directory list and persist it. Refused while the list could not be read. */
@@ -52,6 +67,8 @@ export const useStore = create<Store>()((set, get) => ({
   dirsLoaded: false,
   launcherOpen: false,
   error: null,
+  confirm: null,
+  family: null,
   area: initialArea(),
   natural: {},
 
@@ -80,6 +97,7 @@ export const useStore = create<Store>()((set, get) => ({
       return {
         sessions,
         natural,
+        family: s.family?.parent === id ? null : s.family,
         order: s.order.filter((x) => x !== id),
         layout: reduceLayout(s.layout, { type: 'remove', id })
       }
@@ -92,12 +110,36 @@ export const useStore = create<Store>()((set, get) => ({
     if (cur.w !== area.w || cur.h !== area.h) set({ area })
   },
 
+  toggleFamily: (parent) =>
+    set((s) => ({ family: s.family?.parent === parent ? null : { parent, child: null } })),
+
+  pickChild: (parent, child) =>
+    set((s) => ({
+      family: {
+        parent,
+        child: s.family?.parent === parent && s.family.child === child ? null : child
+      }
+    })),
+
   setLauncherOpen: (open) => {
     set({ launcherOpen: open })
     // the list could not be read earlier: try again when the user opens the launcher
     if (open && !get().dirsLoaded) void get().loadDirs()
   },
   setError: (error) => set({ error }),
+
+  askConfirm: (req) => {
+    const open = get().confirm
+    if (open) window.am.answerConfirm(open.id, false)
+    set({ confirm: req })
+  },
+
+  answerConfirm: (ok) => {
+    const open = get().confirm
+    if (!open) return
+    window.am.answerConfirm(open.id, ok)
+    set({ confirm: null })
+  },
 
   loadDirs: async () => {
     try {
@@ -156,13 +198,15 @@ export const useStore = create<Store>()((set, get) => ({
 
 /** Wire the store to the preload API and load the initial state. Returns an unsubscribe. */
 export function initStore(): () => void {
-  const { addSession, removeSession } = useStore.getState()
+  const { addSession, removeSession, askConfirm } = useStore.getState()
   const offUpdated = window.am.onUpdated((info) => addSession(info))
   const offRemoved = window.am.onRemoved((id) => removeSession(id))
+  const offConfirm = window.am.onConfirm((req) => askConfirm(req))
   void window.am.listSessions().then((list) => list.forEach((info) => addSession(info)))
   void useStore.getState().loadDirs()
   return () => {
     offUpdated()
     offRemoved()
+    offConfirm()
   }
 }

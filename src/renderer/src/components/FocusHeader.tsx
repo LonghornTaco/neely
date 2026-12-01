@@ -4,6 +4,7 @@ import { statusLook } from '../theme'
 import { useStore } from '../store'
 import { StatusDot } from './Tile'
 import { CloseButton } from './CloseButton'
+import { ContextMeter } from './ContextMeter'
 
 const ICON_RECT = (
   <rect
@@ -100,6 +101,13 @@ export function FocusHeader(): React.JSX.Element {
               {look.label}
             </span>
             <span className="focus-path">{current.dirPath}</span>
+            <ContextMeter usage={current.context} />
+            {!!current.subagents?.length && (
+              <span className="focus-kids">
+                {current.subagents.length}{' '}
+                {current.subagents.length === 1 ? 'subagent' : 'subagents'}
+              </span>
+            )}
           </>
         )}
       </div>
