@@ -1,22 +1,32 @@
-import { contextBridge } from 'electron'
-import { electronAPI } from '@electron-toolkit/preload'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { IPC } from '@shared/types'
+import type { AmApi } from './index.d'
 
-// Custom APIs for renderer
-const api = {}
-
-// Use `contextBridge` APIs to expose Electron APIs to
-// renderer only if context isolation is enabled, otherwise
-// just add to the DOM global.
-if (process.contextIsolated) {
-  try {
-    contextBridge.exposeInMainWorld('electron', electronAPI)
-    contextBridge.exposeInMainWorld('api', api)
-  } catch (error) {
-    console.error(error)
+/** Subscribes to a main-to-renderer channel and returns an unsubscribe function. */
+function subscribe<A extends unknown[]>(channel: string, cb: (...args: A) => void): () => void {
+  const listener = (_e: Electron.IpcRendererEvent, ...args: unknown[]): void => cb(...(args as A))
+  ipcRenderer.on(channel, listener)
+  return () => {
+    ipcRenderer.removeListener(channel, listener)
   }
-} else {
-  // @ts-ignore (define in dts)
-  window.electron = electronAPI
-  // @ts-ignore (define in dts)
-  window.api = api
 }
+
+const am: AmApi = {
+  listDirs: () => ipcRenderer.invoke(IPC.listDirs),
+  saveDirs: (dirs) => ipcRenderer.invoke(IPC.saveDirs, dirs),
+  pickFolder: () => ipcRenderer.invoke(IPC.pickFolder),
+  listSessions: () => ipcRenderer.invoke(IPC.list),
+  launch: (dirId, mode, cols, rows) => ipcRenderer.invoke(IPC.launch, dirId, mode, cols, rows),
+  write: (id, data) => ipcRenderer.send(IPC.write, id, data),
+  resize: (id, cols, rows) => ipcRenderer.send(IPC.resize, id, cols, rows),
+  close: (id) => ipcRenderer.invoke(IPC.close, id),
+  notifyFocused: (id) => ipcRenderer.send(IPC.focused, id),
+  readClipboardText: () => ipcRenderer.invoke(IPC.clipboardText),
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  openExternal: (url) => ipcRenderer.send(IPC.openExternal, url),
+  onData: (cb) => subscribe(IPC.data, cb),
+  onUpdated: (cb) => subscribe(IPC.updated, cb),
+  onRemoved: (cb) => subscribe(IPC.removed, cb)
+}
+
+contextBridge.exposeInMainWorld('am', am)

@@ -1,74 +1,159 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, dialog } from 'electron'
+import { randomBytes } from 'crypto'
+import fs from 'fs'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { IPC } from '@shared/types'
 import icon from '../../resources/icon.png?asset'
+import { createClaudeAdapter } from './adapters/claude'
+import { startHookServer } from './hookServer'
+import { registerIpc, sendToRenderer } from './ipc'
+import { definedEnv, existsOnPath, isAllowedExternalUrl } from './ipcValidation'
+import { createPtyFactory, killProcessTree } from './pty'
+import { SessionManager } from './sessionManager'
+import { resolveShell } from './shell'
 
-function createWindow(): void {
-  // Create the browser window.
-  const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+let mainWindow: BrowserWindow | null = null
+let manager: SessionManager | null = null
+let hookServer: { close(): Promise<void> } | null = null
+let tickTimer: ReturnType<typeof setInterval> | null = null
+let shuttingDown = false
+
+function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1200,
+    height: 760,
+    minWidth: 900,
+    minHeight: 600,
     show: false,
     autoHideMenuBar: true,
+    backgroundColor: '#0D0F13',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#090A0D', symbolColor: '#B8BFCC', height: 44 },
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false
     }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+  win.on('ready-to-show', () => win.show())
+
+  win.on('close', (e) => {
+    if (shuttingDown || !manager?.hasBusy()) return
+    const busy = manager.list().filter((s) => manager?.isBusy(s.id)).length
+    e.preventDefault()
+    void dialog
+      .showMessageBox(win, {
+        type: 'warning',
+        message: `${busy} session${busy === 1 ? ' is' : 's are'} still busy. Quit and end them?`,
+        buttons: ['Quit', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1
+      })
+      .then((r) => {
+        if (r.response !== 0) return
+        shuttingDown = true
+        app.quit()
+      })
   })
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+  win.webContents.setWindowOpenHandler((details) => {
+    if (isAllowedExternalUrl(details.url)) void shell.openExternal(details.url)
     return { action: 'deny' }
   })
 
-  // HMR for renderer base on electron-vite cli.
-  // Load the remote URL for development or the local html file for production.
+  // The renderer is a single local page; never let it navigate away.
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url !== win.webContents.getURL()) e.preventDefault()
+  })
+
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    win.loadFile(join(__dirname, '../renderer/index.html'))
   }
+  return win
 }
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+async function startBackend(): Promise<void> {
+  const secret = randomBytes(32).toString('hex')
+  const adapter = createClaudeAdapter()
+  const server = await startHookServer({ secret, onEvent: (e) => manager?.handleHook(e) })
+  hookServer = server
+  const dataDir = app.getPath('userData')
+  fs.mkdirSync(dataDir, { recursive: true })
+  adapter.prepare({ dataDir, port: server.port })
 
-  // Default open or close DevTools by F12 in development
-  // and ignore CommandOrControl + R in production.
-  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
+  manager = new SessionManager({
+    ptyFactory: createPtyFactory(),
+    shell: resolveShell((exe) => existsOnPath(exe, process.env.PATH)),
+    adapter,
+    secret,
+    baseEnv: definedEnv(process.env),
+    now: () => Date.now(),
+    dirExists: (p) => fs.existsSync(p) && fs.statSync(p).isDirectory(),
+    killTree: killProcessTree,
+    emitData: (id, data) => sendToRenderer(mainWindow, IPC.data, id, data),
+    emitUpdated: (info) => sendToRenderer(mainWindow, IPC.updated, info),
+    emitRemoved: (id) => sendToRenderer(mainWindow, IPC.removed, id)
+  })
+  tickTimer = setInterval(() => manager?.tick(), 1000)
+
+  registerIpc({ manager, configDir: dataDir, getWindow: () => mainWindow })
+}
+
+app.whenReady().then(async () => {
+  electronApp.setAppUserModelId('com.agentmanager')
+
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
-
-  createWindow()
+  await startBackend()
+  mainWindow = createWindow()
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
 
   app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) {
+      mainWindow = createWindow()
+      mainWindow.on('closed', () => {
+        mainWindow = null
+      })
+    }
   })
 })
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+// Quit when all windows are closed, except on macOS.
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
 })
 
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and require them here.
+// Stop the tick, end every session and close the hook server before the app exits.
+app.on('before-quit', (e) => {
+  if (shuttingDown && !manager) return
+  e.preventDefault()
+  shuttingDown = true
+  if (tickTimer) clearInterval(tickTimer)
+  tickTimer = null
+  const m = manager
+  const server = hookServer
+  manager = null
+  hookServer = null
+  void (async () => {
+    try {
+      await m?.closeAll()
+      await server?.close()
+    } catch (err) {
+      console.error('shutdown failed', err)
+    } finally {
+      app.quit()
+    }
+  })()
+})
