@@ -97,6 +97,32 @@ describe('hook server', () => {
   it('refuses to start with an empty secret', async () => {
     await expect(startHookServer({ secret: '', onEvent: () => {} })).rejects.toThrow(/secret/)
   })
+  it('logs a server error after startup instead of crashing, and keeps serving', async () => {
+    const created = vi.spyOn(http, 'createServer')
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { port, events } = await setup()
+    const server = created.mock.results[0].value as http.Server
+    created.mockRestore()
+    expect(server.listenerCount('error')).toBe(1)
+    const e1 = new Error('late failure 1')
+    const e2 = new Error('late failure 2')
+    server.emit('error', e1)
+    server.emit('error', e2) // a once() listener would be gone: this would throw
+    expect(err).toHaveBeenCalledWith('hook server error', e1)
+    expect(err).toHaveBeenCalledWith('hook server error', e2)
+    expect((await req(port, 'POST', '/hook/Stop', good)).status).toBe(200)
+    expect(events).toHaveLength(1)
+    err.mockRestore()
+  })
+  it('rejects when the server cannot listen', async () => {
+    const created = vi.spyOn(http, 'createServer')
+    const p = startHookServer({ secret: SECRET, onEvent: () => {} })
+    const server = created.mock.results[0].value as http.Server
+    created.mockRestore()
+    server.emit('error', new Error('EACCES'))
+    await expect(p).rejects.toThrow('EACCES')
+    await new Promise<void>((r) => server.close(() => r()))
+  })
   it('still answers 200 when onEvent throws', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     const s = await startHookServer({

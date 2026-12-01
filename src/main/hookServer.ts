@@ -55,8 +55,15 @@ export function startHookServer(opts: {
   })
 
   return new Promise((resolve, reject) => {
-    server.once('error', reject)
+    // One listener for the server's whole life: before listening an error fails the start;
+    // after that it is logged (an unhandled 'error' event would crash the main process).
+    let listening = false
+    server.on('error', (err) => {
+      if (listening) console.error('hook server error', err)
+      else reject(err)
+    })
     server.listen(0, '127.0.0.1', () => {
+      listening = true
       resolve({
         port: (server.address() as AddressInfo).port,
         address: (server.address() as AddressInfo).address,
