@@ -1,0 +1,223 @@
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { WebglAddon } from '@xterm/addon-webgl'
+import '@xterm/xterm/css/xterm.css'
+import type { SessionId } from '@shared/types'
+import { quoteDroppedPaths } from '@shared/quoting'
+import { TERMINAL_FONT, TERMINAL_FONT_SIZE, TERMINAL_THEME } from '../theme'
+import { decideKey } from './keys'
+import { DataRouter } from './dataRouter'
+import { gridFor } from './grid'
+
+type Size = { width: number; height: number }
+const DEFAULT_SIZE: Size = { width: 640, height: 400 }
+const FALLBACK_CELL: Size = { width: 8, height: 17 }
+const SCROLLBAR_PX = 14
+
+let cellCache: Size | null = null
+/** Cell size in px for the configured terminal font (measured with a hidden DOM probe). */
+export function measureCell(): Size {
+  if (cellCache) return cellCache
+  const probe = document.createElement('span')
+  probe.style.cssText =
+    'position:absolute;visibility:hidden;white-space:pre;line-height:normal;' +
+    `font-family:${TERMINAL_FONT};font-size:${TERMINAL_FONT_SIZE}px`
+  probe.textContent = 'W'.repeat(50)
+  document.body.appendChild(probe)
+  const rect = probe.getBoundingClientRect()
+  probe.remove()
+  const size = { width: rect.width / 50, height: Math.ceil(rect.height) }
+  if (size.width > 0 && size.height > 0) {
+    cellCache = size
+    return size
+  }
+  return FALLBACK_CELL
+}
+
+interface Entry {
+  term: Terminal
+  fit: FitAddon
+  wrapper: HTMLElement
+  opened: boolean
+  interactive: boolean
+  webgl: WebglAddon | null
+  natural: Size
+}
+
+const entries = new Map<SessionId, Entry>()
+const router = new DataRouter()
+let subscribed = false
+
+function ensureSubscribed(): void {
+  if (subscribed) return
+  subscribed = true
+  window.am.onData((id, data) => router.push(id, data))
+  window.am.onRemoved((id) => {
+    // Drop buffered data for ids that never got a terminal.
+    if (!entries.has(id)) router.drop(id)
+  })
+}
+
+function pasteFromClipboard(term: Terminal): void {
+  void window.am.readClipboardText().then((text) => {
+    if (text) term.paste(text)
+  })
+}
+
+function copySelection(term: Terminal): void {
+  const text = term.getSelection()
+  if (!text) return
+  void navigator.clipboard.writeText(text).catch(() => {})
+  term.clearSelection()
+}
+
+function disposeWebgl(e: Entry): void {
+  if (!e.webgl) return
+  try {
+    e.webgl.dispose()
+  } catch {
+    // already disposed
+  }
+  e.webgl = null
+}
+
+function loadWebgl(e: Entry): void {
+  if (e.webgl || !e.opened) return
+  try {
+    const gl = new WebglAddon()
+    gl.onContextLoss(() => {
+      if (e.webgl === gl) disposeWebgl(e)
+    })
+    e.term.loadAddon(gl)
+    e.webgl = gl
+  } catch {
+    e.webgl = null // silently fall back to the DOM renderer
+  }
+}
+
+export const terminals = {
+  create(id: SessionId, size?: Size): void {
+    if (entries.has(id)) return
+    ensureSubscribed()
+    const term = new Terminal({
+      fontFamily: TERMINAL_FONT,
+      fontSize: TERMINAL_FONT_SIZE,
+      scrollback: 5000,
+      cursorBlink: true,
+      theme: { ...TERMINAL_THEME }
+    })
+    const fit = new FitAddon()
+    term.loadAddon(fit)
+    term.loadAddon(new WebLinksAddon((_e, url) => window.am.openExternal(url)))
+
+    const wrapper = document.createElement('div')
+    wrapper.style.cssText = 'width:100%;height:100%;overflow:hidden'
+    const entry: Entry = {
+      term,
+      fit,
+      wrapper,
+      opened: false,
+      interactive: false,
+      webgl: null,
+      natural: size ? { ...size } : { ...DEFAULT_SIZE }
+    }
+    entries.set(id, entry)
+
+    term.onData((d) => window.am.write(id, d))
+    term.attachCustomKeyEventHandler((e) => {
+      const action = decideKey(e, term.hasSelection())
+      switch (action.kind) {
+        case 'default':
+          return true
+        case 'send':
+          e.preventDefault()
+          window.am.write(id, action.data)
+          return false
+        case 'paste':
+          e.preventDefault() // stop the browser paste event from pasting a second time
+          pasteFromClipboard(term)
+          return false
+        case 'copy':
+          e.preventDefault()
+          copySelection(term)
+          return false
+        case 'swallow':
+          e.preventDefault()
+          return false
+      }
+    })
+    wrapper.addEventListener('contextmenu', (e) => {
+      if (!entry.interactive) return
+      e.preventDefault()
+      pasteFromClipboard(term)
+    })
+
+    router.register(id, (d) => term.write(d))
+  },
+
+  attach(id: SessionId, host: HTMLElement): void {
+    const e = entries.get(id)
+    if (!e) return
+    host.appendChild(e.wrapper) // moves the same element when already attached elsewhere
+    if (!e.opened) {
+      e.term.open(e.wrapper)
+      e.opened = true
+      if (e.interactive) loadWebgl(e)
+    }
+  },
+
+  setInteractive(id: SessionId, on: boolean): void {
+    const e = entries.get(id)
+    if (!e) return
+    e.interactive = on
+    if (on) {
+      loadWebgl(e)
+      e.term.focus()
+    } else {
+      e.term.blur()
+      disposeWebgl(e)
+    }
+  },
+
+  fitTo(id: SessionId, widthPx: number, heightPx: number): void {
+    const e = entries.get(id)
+    if (!e) return
+    e.natural = { width: widthPx, height: heightPx }
+    let dims: { cols: number; rows: number } | undefined
+    if (e.opened && e.wrapper.isConnected) {
+      e.wrapper.style.width = `${widthPx}px`
+      e.wrapper.style.height = `${heightPx}px`
+      try {
+        dims = e.fit.proposeDimensions()
+      } catch {
+        dims = undefined
+      }
+    }
+    if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) {
+      dims = gridFor(widthPx, heightPx, measureCell(), SCROLLBAR_PX)
+    }
+    if (dims.cols !== e.term.cols || dims.rows !== e.term.rows) e.term.resize(dims.cols, dims.rows)
+    window.am.resize(id, dims.cols, dims.rows)
+  },
+
+  naturalSize(id: SessionId): Size {
+    return { ...(entries.get(id)?.natural ?? DEFAULT_SIZE) }
+  },
+
+  dropFiles(id: SessionId, files: File[]): void {
+    const e = entries.get(id)
+    if (!e || files.length === 0) return
+    e.term.paste(quoteDroppedPaths(files.map((f) => window.am.pathForFile(f))))
+  },
+
+  dispose(id: SessionId): void {
+    router.drop(id)
+    const e = entries.get(id)
+    if (!e) return
+    disposeWebgl(e)
+    e.term.dispose()
+    e.wrapper.remove()
+    entries.delete(id)
+  }
+}
