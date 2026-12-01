@@ -32,8 +32,11 @@ Electron. It also needs the Visual Studio C++ build tools, which are not require
 ```
 npm run build        # typecheck, then build main, preload and renderer into out/
 npm start            # run the built app (electron-vite preview)
-npm run build:win    # build, then package an installer with electron-builder
+npm run build:win    # build, then package an installer with electron-builder (untested)
 ```
+
+`build:win` (and `electron-builder.yml`) has not been run or checked for v1; only the
+development and `out/` builds are tested.
 
 Checks: `npm test` (unit tests, vitest), `npm run typecheck`, `npm run lint`.
 
@@ -78,7 +81,9 @@ Each session's status is a small state machine in `src/shared/status.ts`, fed by
      `elicitation_dialog` or `agent_needs_input` -> Needs input (`idle_prompt` too, while Working)
    - `Stop` -> Finished
    - `SessionEnd` -> Idle
-   - Focusing a Finished session (opening it from the grid or strip, or clicking its pane) -> Idle
+   - A Finished session turns Idle when it becomes a pane (opening it from a grid or strip tile)
+     or, in split view, when you click into it while it is the inactive pane. Clicking inside
+     a pane that is already open and active changes nothing.
 2. What you type. Nothing fires a hook between answering a permission prompt and the tool
    finishing, so while a session shows Needs input because of a hook, sending Enter, a single
    digit 1-9 or Escape counts as the answer and the session shows Working. Other keys (arrows,
@@ -108,6 +113,12 @@ reports startup.
   the exact list in `src/main/sessionEnv.ts` from every hosted session's environment, so hosted
   sessions still save their history for `/resume`. Other variables, including `CLAUDE_EFFORT`
   and `CLAUDE_CODE_*` settings such as `CLAUDE_CODE_USE_BEDROCK`, are passed through unchanged.
+- Pressing Escape to interrupt Claude mid-response fires no hook, so the tile turns amber only
+  through the quiet rule: measured at about 7.7 s, because Claude repaints its status line once
+  about 3 s after the interrupt and that restarts the 4 s quiet timer.
+- After Enter in a dialog that fires no hook (the "trust this folder" question, the `/resume`
+  picker) a session that has not had any hook yet switches to output-only status 3 s later:
+  it shows Working, then Needs input when quiet, until the first prompt's hooks arrive.
 - Tiles are the same terminal drawn small. A pane's terminal is fitted with the WebGL renderer's
   cell size; tiles use the DOM renderer, whose cell is slightly wider, so a tile can crop a few
   columns at the right edge.
