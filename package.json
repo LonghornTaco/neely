@@ -1,6 +1,6 @@
 {
   "name": "agent-manager",
-  "version": "1.0.0",
+  "version": "0.0.0",
   "description": "Dashboard for AI coding agent terminal sessions",
   "main": "./out/main/index.js",
   "author": "longhorntaco",

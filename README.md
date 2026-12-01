@@ -59,13 +59,50 @@ by hand only if `e2e/after-exit.json` does not appear.
 
 `%APPDATA%\agent-manager\`:
 
-- `config.json`: the launcher's directory list (`{ "version": 1, "directories": [{ id, name, path }] }`).
-  Edit it in the app (plus button, "Edit directory list..."). A file that cannot be parsed is
+- `config.json`: the launcher's directory list and the settings
+  (`{ "version": 1, "directories": [{ id, name, path }], "settings": { ... } }`).
+  Edit the list in the app (plus button, "Edit directory list...") and the settings with the
+  gear button. A file that cannot be parsed is
   renamed to `config.json.bad` and the list starts empty. A file that exists but cannot be read
   (locked, no permission) is left alone: the app shows the error and saves no changes to the
   list until a later read (opening the launcher retries) succeeds.
 - `claude-hooks.json`: generated at every app start; passed to each session as
   `claude --settings <file>`. Do not edit it.
+- `sessions.json`: the sessions that are open right now (folder, and the Claude conversation id
+  once the session has reported one). Rewritten whenever a session opens, closes, ends or
+  changes conversation, but not while the app is shutting down, so after a quit or a crash it
+  holds what was open.
+
+## Settings and session restore
+
+The gear button opens the settings: session restore, and the notification options below.
+
+- Reopen sessions on start (off by default). When on, the app reads `sessions.json` at start and
+  reopens each session in its folder with `claude --resume <conversation id>`, in the same tile
+  order, on the grid. A session that never reported a conversation reopens as a new session. A
+  folder that no longer exists is skipped and named in the error banner. Sessions you closed, or
+  that had ended, are not in the file and do not come back.
+- Each restored session starts a Claude process at launch; nothing is sent to it until you type.
+
+## Notifications
+
+When a session turns to Needs input or Finished while the app window is not focused, the app
+shows a Windows notification ("checkout-api needs input") and flashes its taskbar button.
+Clicking the notification brings the window forward and opens that session.
+
+- Nothing is shown while the window is focused: the tiles already show it.
+- The status has to hold for 1 s first, and the same session is not announced for the same
+  status again within 60 s, so a status that flickers does not flood the notification center.
+- Settings: "Notify when a session needs input", "Notify when a session finishes" and
+  "Notification sound", all on by default. Windows' own notification settings and Do Not Disturb
+  still apply.
+
+The logic is in `src/main/notifier.ts`.
+
+The title bar shows a build number, for example `0.0.34`: major and minor come from
+`package.json`, and the last part is the number of git commits, so each commit is one build
+higher. A `+` after it means the build included uncommitted changes. Hovering it shows the
+commit hash.
 
 ## How status is derived
 
@@ -163,6 +200,6 @@ files are only read. See `src/shared/subagents.ts` and `src/main/subagents.ts`.
   cell size; tiles use the DOM renderer, whose cell is slightly wider, so a tile can crop a few
   columns at the right edge.
 - Closing the app ends every session (history stays on disk; reopen from the launcher and use
-  `/resume`). Sessions are not reopened on the next start.
+  `/resume`). They are reopened on the next start only if "Reopen sessions on start" is on.
 - Only Claude Code is supported; only full and left/right split layouts exist.
 - Windows only.

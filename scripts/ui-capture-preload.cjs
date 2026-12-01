@@ -143,6 +143,15 @@ const am = {
   pathForFile: () => '',
   openExternal: () => {},
   subagentTranscript: async () => KID_TRANSCRIPT,
+  restoreSessions: async () => ({ sessions: [], skipped: [] }),
+  getSettings: async () => ({
+    restoreSessions: false,
+    notifyNeedsInput: true,
+    notifyFinished: true,
+    notifySound: true
+  }),
+  onReveal: () => () => {},
+  saveSettings: async (s) => s,
   onData: (cb) => {
     dataCbs.push(cb)
     return () => {

@@ -6,6 +6,7 @@ import { initStore } from '../store'
 import { Toolbar } from './Toolbar'
 import { TileLayer } from './TileLayer'
 import { ConfirmDialog } from './ConfirmDialog'
+import { SettingsDialog } from './SettingsDialog'
 
 /** Files dropped anywhere but a pane must not make the window navigate to them. */
 function useBlockStrayDrops(): void {
@@ -39,6 +40,16 @@ function TitleBar(): React.JSX.Element {
           <rect x="9.5" y="9.5" width="5" height="5" rx="1" />
         </svg>
         {APP_NAME}
+        <span
+          className="app-build"
+          title={
+            __APP_COMMIT__
+              ? `Build ${__APP_BUILD__}, commit ${__APP_COMMIT__}`
+              : `Build ${__APP_BUILD__}`
+          }
+        >
+          {__APP_BUILD__}
+        </span>
       </div>
     </div>
   )
@@ -55,6 +66,7 @@ export default function App(): React.JSX.Element {
       <TitleBar />
       <Toolbar />
       <TileLayer />
+      <SettingsDialog />
       <ConfirmDialog />
     </div>
   )

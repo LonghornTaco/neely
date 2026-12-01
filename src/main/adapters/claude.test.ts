@@ -93,6 +93,9 @@ describe('createClaudeAdapter', () => {
     expect(a.command('new')).toBe(`claude --settings '${file}'`)
     expect(a.command('continue')).toBe(`claude --settings '${file}' --continue`)
     expect(a.command('resume')).toBe(`claude --settings '${file}' --resume`)
+    expect(a.command('resume', '5c991203-bf36-446f-8051-5245bb9d2662')).toBe(
+      `claude --settings '${file}' --resume '5c991203-bf36-446f-8051-5245bb9d2662'`
+    )
   })
   it('doubles apostrophes in the data dir', () => {
     const dir = path.join(mkTmp('am-claude-'), "O'Brien")

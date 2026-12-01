@@ -25,9 +25,13 @@ const am: AmApi = {
   pathForFile: (file) => webUtils.getPathForFile(file),
   openExternal: (url) => ipcRenderer.send(IPC.openExternal, url),
   subagentTranscript: (id, agentId) => ipcRenderer.invoke(IPC.subagentTranscript, id, agentId),
+  restoreSessions: (cols, rows) => ipcRenderer.invoke(IPC.restore, cols, rows),
+  getSettings: () => ipcRenderer.invoke(IPC.getSettings),
+  saveSettings: (settings) => ipcRenderer.invoke(IPC.saveSettings, settings),
   onData: (cb) => subscribe(IPC.data, cb),
   onUpdated: (cb) => subscribe(IPC.updated, cb),
   onRemoved: (cb) => subscribe(IPC.removed, cb),
+  onReveal: (cb) => subscribe(IPC.reveal, cb),
   onConfirm: (cb) => subscribe(IPC.confirmAsk, cb),
   answerConfirm: (id, ok) => ipcRenderer.send(IPC.confirmReply, id, ok)
 }

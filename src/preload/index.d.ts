@@ -1,5 +1,13 @@
+import type { Settings } from '@shared/settings'
 import type { TranscriptEntry } from '@shared/subagents'
-import type { ConfirmRequest, DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
+import type {
+  ConfirmRequest,
+  DirEntry,
+  LaunchMode,
+  RestoreResult,
+  SessionId,
+  SessionInfo
+} from '@shared/types'
 
 export interface AmApi {
   listDirs(): Promise<DirEntry[]>
@@ -24,9 +32,19 @@ export interface AmApi {
   openExternal(url: string): void
   /** The read-only transcript of one of a session's subagents (latest entries). */
   subagentTranscript(id: SessionId, agentId: string): Promise<TranscriptEntry[]>
+  /**
+   * Reopens last run's sessions if the setting is on. Does something only the first time it is
+   * called in a run of the app.
+   */
+  restoreSessions(cols: number, rows: number): Promise<RestoreResult>
+  getSettings(): Promise<Settings>
+  /** Saves the settings and resolves with what was stored. */
+  saveSettings(settings: Settings): Promise<Settings>
   onData(cb: (id: SessionId, data: string) => void): () => void
   onUpdated(cb: (s: SessionInfo) => void): () => void
   onRemoved(cb: (id: SessionId) => void): () => void
+  /** The user clicked a notification: show that session. */
+  onReveal(cb: (id: SessionId) => void): () => void
   /** Main asks a yes/no question to show in the app's own dialog. */
   onConfirm(cb: (req: ConfirmRequest) => void): () => void
   /** The user's answer to a question from onConfirm. */

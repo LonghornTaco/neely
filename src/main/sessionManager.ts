@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto'
 import type { ContextUsage } from '@shared/context'
 import { sameSubagents, type SubagentInfo, type TranscriptEntry } from '@shared/subagents'
+import { conversationIdOf, type SavedSession } from '@shared/settings'
 import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
 import { initialStatus, reduceStatus, type StatusEvent, type StatusState } from '@shared/status'
 import type { AgentAdapter } from './adapters/types'
@@ -57,6 +58,8 @@ export interface SessionManagerDeps {
   listSubagents?(transcriptPath: string, since: number): Promise<SubagentInfo[]>
   /** Reads one subagent's transcript for the read-only view. */
   readSubagentTranscript?(transcriptPath: string, agentId: string): Promise<TranscriptEntry[]>
+  /** Called with the sessions to reopen next time, whenever that list changes. */
+  onSavedChanged?(sessions: SavedSession[]): void
 }
 
 interface Session {
@@ -66,32 +69,43 @@ interface Session {
   /** When the app started it: older subagents belong to earlier runs of a resumed session. */
   launchedAt: number
   transcriptPath?: string
+  /** The Claude conversation it is in, once known: what a restore resumes. */
+  conversationId?: string
   refreshTimer?: ReturnType<typeof setTimeout>
   subagentsReadAt: number
 }
 
 export class SessionManager {
   private sessions = new Map<SessionId, Session>()
+  /** Set while the app shuts down: closing everything must not empty the saved list. */
+  private closingAll = false
 
   constructor(private deps: SessionManagerDeps) {}
 
-  launch(dir: DirEntry, mode: LaunchMode, cols: number, rows: number): SessionInfo {
+  /** With a conversation id the session reopens that conversation (used by restore). */
+  launch(
+    dir: Pick<DirEntry, 'name' | 'path'> & Partial<DirEntry>,
+    mode: LaunchMode,
+    cols: number,
+    rows: number,
+    conversationId?: string
+  ): SessionInfo {
     const d = this.deps
     if (!d.dirExists(dir.path)) throw new Error(`Directory not found: ${dir.path}`)
     const id = randomUUID()
     const env = { ...d.baseEnv, [SESSION_ENV]: id, [SECRET_ENV]: d.secret }
-    const pty = d.ptyFactory(d.shell.file, [...d.shell.baseArgs, d.adapter.command(mode)], {
-      cwd: dir.path,
-      cols,
-      rows,
-      env
-    })
+    const pty = d.ptyFactory(
+      d.shell.file,
+      [...d.shell.baseArgs, d.adapter.command(mode, conversationId)],
+      { cwd: dir.path, cols, rows, env }
+    )
     const state = initialStatus(d.now(), d.adapter.reportsStatus)
     const session: Session = {
       pty,
       state,
       launchedAt: d.now(),
       subagentsReadAt: 0,
+      ...(conversationId ? { conversationId } : {}),
       info: {
         id,
         dirName: dir.name,
@@ -123,8 +137,30 @@ export class SessionManager {
         ...(subagents ? { subagents } : {})
       }
       d.emitUpdated({ ...session.info })
+      this.savedChanged()
     })
+    this.savedChanged()
     return { ...session.info }
+  }
+
+  /** The sessions to reopen next time: the live ones, in tile order. */
+  saved(): SavedSession[] {
+    return [...this.sessions.values()]
+      .filter((s) => !s.info.ended)
+      .map((s) => ({
+        dirName: s.info.dirName,
+        dirPath: s.info.dirPath,
+        ...(s.conversationId ? { conversationId: s.conversationId } : {})
+      }))
+  }
+
+  private savedChanged(): void {
+    if (this.closingAll) return
+    try {
+      this.deps.onSavedChanged?.(this.saved())
+    } catch (err) {
+      console.error('could not save the session list', err)
+    }
   }
 
   handleHook(e: HookEvent): void {
@@ -139,6 +175,11 @@ export class SessionManager {
     if (e.transcriptPath && e.transcriptPath !== s.transcriptPath) {
       // A different conversation (/clear, /resume): the old figures no longer apply.
       s.transcriptPath = e.transcriptPath
+      const conversationId = conversationIdOf(e.transcriptPath)
+      if (conversationId && conversationId !== s.conversationId) {
+        s.conversationId = conversationId
+        this.savedChanged()
+      }
       if (s.info.context || s.info.subagents?.length) {
         s.info = { ...s.info, context: undefined, subagents: undefined }
         this.deps.emitUpdated({ ...s.info })
@@ -240,10 +281,12 @@ export class SessionManager {
     } finally {
       this.sessions.delete(id)
       this.deps.emitRemoved(id)
+      this.savedChanged()
     }
   }
 
   async closeAll(): Promise<void> {
+    this.closingAll = true
     const results = await Promise.allSettled([...this.sessions.keys()].map((id) => this.close(id)))
     const failed = results.filter((r) => r.status === 'rejected')
     if (failed.length > 0)

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { initialLayout, reduceLayout, type Layout, type LayoutAction } from '@shared/layout'
 import type { ConfirmRequest, DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
+import { DEFAULT_SETTINGS, type Settings } from '@shared/settings'
 import { colsRowsFor, terminals } from './terminal/registry'
 import { paneInnerSize, TITLE_BAR_H, TOOLBAR_H, type Area } from './geometry'
 import { singleFlight } from './singleFlight'
@@ -15,6 +16,8 @@ interface Store {
   /** false until the directory list has been read once; saving is refused until then */
   dirsLoaded: boolean
   launcherOpen: boolean
+  settings: Settings
+  settingsOpen: boolean
   error: string | null
   /** The question main is waiting on, shown as the app's confirm dialog. */
   confirm: ConfirmRequest | null
@@ -37,6 +40,9 @@ interface Store {
   /** Show a subagent's transcript; picking the one already shown (or null) closes it. */
   pickChild(parent: SessionId, child: string | null): void
   setLauncherOpen(open: boolean): void
+  setSettingsOpen(open: boolean): void
+  /** Change settings and persist them; on failure show the error and keep the old values. */
+  updateSettings(patch: Partial<Settings>): void
   setError(error: string | null): void
   /** Show a question from main. One at a time: a question already open is answered "no". */
   askConfirm(req: ConfirmRequest): void
@@ -66,6 +72,8 @@ export const useStore = create<Store>()((set, get) => ({
   dirs: [],
   dirsLoaded: false,
   launcherOpen: false,
+  settings: DEFAULT_SETTINGS,
+  settingsOpen: false,
   error: null,
   confirm: null,
   family: null,
@@ -127,6 +135,22 @@ export const useStore = create<Store>()((set, get) => ({
     if (open && !get().dirsLoaded) void get().loadDirs()
   },
   setError: (error) => set({ error }),
+
+  setSettingsOpen: (open) => set({ settingsOpen: open, ...(open ? { launcherOpen: false } : {}) }),
+
+  updateSettings: (patch) => {
+    const before = get().settings
+    set({ settings: { ...before, ...patch } })
+    window.am.saveSettings({ ...before, ...patch }).then(
+      (stored) => set({ settings: stored }),
+      (e: unknown) =>
+        set({
+          settings: before,
+          settingsOpen: false,
+          error: `Could not save settings: ${String(e)}`
+        })
+    )
+  },
 
   askConfirm: (req) => {
     const open = get().confirm
@@ -202,11 +226,35 @@ export function initStore(): () => void {
   const offUpdated = window.am.onUpdated((info) => addSession(info))
   const offRemoved = window.am.onRemoved((id) => removeSession(id))
   const offConfirm = window.am.onConfirm((req) => askConfirm(req))
-  void window.am.listSessions().then((list) => list.forEach((info) => addSession(info)))
+  const offReveal = window.am.onReveal((id) => {
+    const s = useStore.getState()
+    if (id in s.sessions) s.dispatchLayout({ type: 'pick', id })
+  })
+  void window.am.getSettings().then(
+    (settings) => useStore.setState({ settings }),
+    () => undefined
+  )
+  void window.am
+    .listSessions()
+    .then((list) => {
+      list.forEach((info) => addSession(info))
+      // Reopen last run's sessions (main does this once per run, and only if the setting is on).
+      const { cols, rows } = colsRowsFor(paneInnerSize('full', useStore.getState().area))
+      return window.am.restoreSessions(cols, rows)
+    })
+    .then((restored) => {
+      restored.sessions.forEach((info) => addSession(info))
+      if (restored.skipped.length > 0)
+        useStore.setState({
+          error: `Could not reopen ${restored.skipped.length === 1 ? 'a session' : `${restored.skipped.length} sessions`}: folder not found (${restored.skipped.join(', ')})`
+        })
+    })
+    .catch((e: unknown) => console.error('could not load sessions', e))
   void useStore.getState().loadDirs()
   return () => {
     offUpdated()
     offRemoved()
     offConfirm()
+    offReveal()
   }
 }

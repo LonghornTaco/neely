@@ -1,6 +1,14 @@
 import { BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
-import { IPC, type DirEntry, type SessionInfo } from '@shared/types'
-import { loadDirs, saveDirs } from './config'
+import { IPC, type DirEntry, type RestoreResult, type SessionInfo } from '@shared/types'
+import { normalizeSettings } from '@shared/settings'
+import {
+  loadDirs,
+  loadSavedSessions,
+  loadSettings,
+  saveDirs,
+  saveSavedSessions,
+  saveSettings
+} from './config'
 import type { SessionManager } from './sessionManager'
 import { isNonEmptyString } from '@shared/validate'
 import { isAgentId } from '@shared/subagents'
@@ -41,6 +49,48 @@ export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
   })
 
   ipcMain.handle(IPC.list, () => manager.list())
+
+  ipcMain.handle(IPC.getSettings, () => loadSettings(configDir))
+
+  ipcMain.handle(IPC.saveSettings, (_e, settings: unknown) => {
+    const next = normalizeSettings(settings)
+    saveSettings(configDir, next)
+    return next
+  })
+
+  // What was open last time, read before anything this run can overwrite it. Restoring happens
+  // once per run, when the renderer first asks (it knows the terminal size).
+  let pending: ReturnType<typeof loadSavedSessions> | null = loadSavedSessions(configDir)
+  ipcMain.handle(IPC.restore, (_e, cols: unknown, rows: unknown): RestoreResult => {
+    const result: RestoreResult = { sessions: [], skipped: [] }
+    const saved = pending
+    pending = null
+    if (!saved || !isTerminalDim(cols) || !isTerminalDim(rows)) return result
+    let enabled = false
+    try {
+      enabled = loadSettings(configDir).restoreSessions
+    } catch (err) {
+      console.error('restore: could not read the settings', err)
+    }
+    if (enabled)
+      for (const s of saved) {
+        try {
+          const mode = s.conversationId ? 'resume' : 'new'
+          result.sessions.push(
+            manager.launch({ name: s.dirName, path: s.dirPath }, mode, cols, rows, s.conversationId)
+          )
+        } catch {
+          result.skipped.push(s.dirPath)
+        }
+      }
+    // From here on the file follows this run (with restore off, last run's list is dropped).
+    try {
+      saveSavedSessions(configDir, manager.saved())
+    } catch (err) {
+      console.error('restore: could not save the session list', err)
+    }
+    return result
+  })
 
   ipcMain.handle(
     IPC.launch,

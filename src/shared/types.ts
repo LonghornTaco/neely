@@ -40,9 +40,18 @@ export const IPC = {
   clipboardText: 'clipboard:text',
   openExternal: 'shell:open',
   subagentTranscript: 'subagent:transcript',
+  restore: 'session:restore',
+  reveal: 'session:reveal',
+  getSettings: 'settings:get',
+  saveSettings: 'settings:save',
   confirmAsk: 'ui:confirm',
   confirmReply: 'ui:confirm-reply'
 } as const
+/** What a restore did: the sessions it reopened and the folders it could not. */
+export interface RestoreResult {
+  sessions: SessionInfo[]
+  skipped: string[]
+}
 /** A yes/no question main asks the renderer to show in the app's own dialog. */
 export interface ConfirmRequest {
   id: string

@@ -1,0 +1,69 @@
+/** User options, edited in the settings dialog and stored in config.json. */
+export interface Settings {
+  /** Reopen the sessions that were open when the app last closed, resuming their conversations. */
+  restoreSessions: boolean
+  /** Desktop notification when a session turns to Needs input while the app is not focused. */
+  notifyNeedsInput: boolean
+  /** Desktop notification when a session finishes while the app is not focused. */
+  notifyFinished: boolean
+  /** Notifications play the system sound. */
+  notifySound: boolean
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  restoreSessions: false,
+  notifyNeedsInput: true,
+  notifyFinished: true,
+  notifySound: true
+}
+
+/** Settings from untrusted input (the config file, the renderer): unknown or bad fields get defaults. */
+export function normalizeSettings(v: unknown): Settings {
+  const o = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {}
+  const out = { ...DEFAULT_SETTINGS }
+  for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+    const given = o[key]
+    if (typeof given === 'boolean') out[key] = given
+  }
+  return out
+}
+
+/** What is remembered about an open session so it can be reopened on the next start. */
+export interface SavedSession {
+  dirName: string
+  dirPath: string
+  /** Claude Code's id for the conversation; absent until the session has reported one. */
+  conversationId?: string
+}
+
+const CONVERSATION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+/** Conversation ids go on a command line, so only the UUID form Claude Code uses is accepted. */
+export function isConversationId(v: unknown): v is string {
+  return typeof v === 'string' && CONVERSATION_ID.test(v)
+}
+
+/** "...\<id>.jsonl" -> "<id>", when the transcript is named after a conversation id. */
+export function conversationIdOf(transcriptPath: string): string | undefined {
+  const name = transcriptPath.split(/[\\/]/).pop() ?? ''
+  const id = name.replace(/\.jsonl$/i, '')
+  return id !== name && isConversationId(id) ? id : undefined
+}
+
+/** Keeps the well-formed entries of a saved list; anything else is dropped. */
+export function normalizeSavedSessions(v: unknown): SavedSession[] {
+  if (!Array.isArray(v)) return []
+  const out: SavedSession[] = []
+  for (const item of v) {
+    if (typeof item !== 'object' || item === null) continue
+    const o = item as Record<string, unknown>
+    if (typeof o.dirName !== 'string' || !o.dirName) continue
+    if (typeof o.dirPath !== 'string' || !o.dirPath) continue
+    out.push({
+      dirName: o.dirName,
+      dirPath: o.dirPath,
+      ...(isConversationId(o.conversationId) ? { conversationId: o.conversationId } : {})
+    })
+  }
+  return out
+}

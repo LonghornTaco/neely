@@ -96,9 +96,10 @@ export function createClaudeAdapter(): AgentAdapter {
       fs.writeFileSync(file, JSON.stringify(buildHookSettings(port), null, 2))
       settingsPath = file
     },
-    command(mode: LaunchMode) {
+    command(mode: LaunchMode, conversationId?: string) {
       if (!settingsPath) throw new Error('ClaudeAdapter.command() called before prepare()')
       const base = `claude --settings ${psQuote(settingsPath)}`
+      if (conversationId) return `${base} --resume ${psQuote(conversationId)}`
       if (mode === 'continue') return `${base} --continue`
       if (mode === 'resume') return `${base} --resume`
       return base

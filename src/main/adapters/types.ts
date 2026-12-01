@@ -7,6 +7,9 @@ export interface AgentAdapter {
   readonly reportsStatus: boolean
   /** Write any files the adapter needs. */
   prepare(ctx: { dataDir: string; port: number }): void
-  /** PowerShell command text that starts the agent. */
-  command(mode: LaunchMode): string
+  /**
+   * PowerShell command text that starts the agent. With a conversation id it reopens that
+   * conversation, whatever the mode.
+   */
+  command(mode: LaunchMode, conversationId?: string): string
 }

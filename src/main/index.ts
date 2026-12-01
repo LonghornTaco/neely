@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, dialog, Menu } from 'electron'
+import { app, shell, BrowserWindow, dialog, Menu, Notification } from 'electron'
 import { homedir } from 'node:os'
 import { sep } from 'node:path'
 import { randomBytes } from 'crypto'
@@ -10,6 +10,8 @@ import { IPC } from '@shared/types'
 import icon from '../../resources/icon.png?asset'
 import { createClaudeAdapter } from './adapters/claude'
 import { confirmBusy, registerConfirmReplies } from './dialogs'
+import { loadSettings, saveSavedSessions } from './config'
+import { Notifier, type Notice } from './notifier'
 import { startHookServer } from './hookServer'
 import { registerIpc, sendToRenderer } from './ipc'
 import { existsOnPath, isAllowedExternalUrl } from './ipcValidation'
@@ -29,6 +31,32 @@ let tickTimer: ReturnType<typeof setInterval> | null = null
 let shuttingDown = false
 /** True while the quit confirmation is on screen, so repeated close clicks do not stack. */
 let quitAsking = false
+/** Notifications on screen, kept so their click handlers stay alive until they are dismissed. */
+const openNotices = new Set<Notification>()
+
+/** Shows a desktop notification; clicking it brings the window forward on that session. */
+function showNotice(notice: Notice): void {
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title: notice.title, body: notice.body, silent: notice.silent })
+  openNotices.add(n)
+  const forget = (): void => {
+    openNotices.delete(n)
+  }
+  n.on('close', forget)
+  n.on('failed', forget)
+  n.on('click', () => {
+    forget()
+    const win = mainWindow
+    if (!win || win.isDestroyed()) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    sendToRenderer(win, IPC.reveal, notice.sessionId)
+  })
+  n.show()
+  // The taskbar button flashes until the window is focused again.
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.flashFrame(true)
+}
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -51,6 +79,7 @@ function createWindow(): BrowserWindow {
   })
 
   win.on('ready-to-show', () => win.show())
+  win.on('focus', () => win.flashFrame(false))
 
   win.on('close', (e) => {
     if (shuttingDown || !manager?.hasBusy()) return
@@ -109,6 +138,12 @@ async function startBackend(): Promise<void> {
     (r): r is string => !!r
   )
   const transcriptAllowed = (p: string): boolean => isAllowedTranscriptPath(p, transcriptRoots)
+  const notifier = new Notifier({
+    now: () => Date.now(),
+    settings: () => loadSettings(dataDir),
+    windowFocused: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
+    show: showNotice
+  })
   manager = new SessionManager({
     ptyFactory: createPtyFactory(),
     shell: resolveShell((exe) => existsOnPath(exe, process.env.PATH)),
@@ -119,13 +154,20 @@ async function startBackend(): Promise<void> {
     dirExists: (p) => fs.existsSync(p) && fs.statSync(p).isDirectory(),
     killTree: killProcessTree,
     emitData: (id, data) => sendToRenderer(mainWindow, IPC.data, id, data),
-    emitUpdated: (info) => sendToRenderer(mainWindow, IPC.updated, info),
-    emitRemoved: (id) => sendToRenderer(mainWindow, IPC.removed, id),
+    emitUpdated: (info) => {
+      sendToRenderer(mainWindow, IPC.updated, info)
+      notifier.update(info)
+    },
+    emitRemoved: (id) => {
+      sendToRenderer(mainWindow, IPC.removed, id)
+      notifier.remove(id)
+    },
     readContext: (p) => (transcriptAllowed(p) ? readLatestContext(p) : Promise.resolve(null)),
     listSubagents: (p, since) =>
       transcriptAllowed(p) ? listSubagents(p, since) : Promise.resolve([]),
     readSubagentTranscript: (p, agentId) =>
-      transcriptAllowed(p) ? readSubagentTranscript(p, agentId) : Promise.resolve([])
+      transcriptAllowed(p) ? readSubagentTranscript(p, agentId) : Promise.resolve([]),
+    onSavedChanged: (sessions) => saveSavedSessions(dataDir, sessions)
   })
   tickTimer = setInterval(() => manager?.tick(), 1000)
 

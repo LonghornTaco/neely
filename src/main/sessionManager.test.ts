@@ -514,4 +514,72 @@ describe('SessionManager', () => {
       }
     })
   })
+
+  describe('saved sessions', () => {
+    const conv = '5c991203-bf36-446f-8051-5245bb9d2662'
+    const transcript = `C:\\Users\\x\\.claude\\projects\\p\\${conv}.jsonl`
+    function withSaved() {
+      const c2 = setup()
+      const saves: unknown[][] = []
+      const m = new SessionManager({ ...c2.deps, onSavedChanged: (list) => saves.push(list) })
+      return { ...c2, m, saves }
+    }
+
+    it('lists open sessions in order, with the conversation once it is known', () => {
+      const x = withSaved()
+      const a = x.m.launch(dir, 'new', 80, 24)
+      x.m.launch({ ...dir, name: 'Other', path: 'C:\\other' }, 'new', 80, 24)
+      expect(x.saves.at(-1)).toEqual([
+        { dirName: dir.name, dirPath: dir.path },
+        { dirName: 'Other', dirPath: 'C:\\other' }
+      ])
+      const n = x.saves.length
+      x.m.handleHook({ sessionId: a.id, name: 'SessionStart', transcriptPath: transcript })
+      expect(x.saves).toHaveLength(n + 1)
+      expect(x.m.saved()[0]).toEqual({ dirName: dir.name, dirPath: dir.path, conversationId: conv })
+      x.m.handleHook({ sessionId: a.id, name: 'Stop', transcriptPath: transcript })
+      expect(x.saves).toHaveLength(n + 1)
+    })
+
+    it('drops a session that is closed or has ended', async () => {
+      const x = withSaved()
+      const a = x.m.launch(dir, 'new', 80, 24)
+      x.m.launch(dir, 'new', 80, 24)
+      await x.m.close(a.id)
+      expect(x.saves.at(-1)).toHaveLength(1)
+      x.ptys[1].exitCb()
+      expect(x.saves.at(-1)).toEqual([])
+    })
+
+    it('keeps the list when the app shuts down', async () => {
+      const x = withSaved()
+      x.m.launch(dir, 'new', 80, 24)
+      x.m.launch(dir, 'new', 80, 24)
+      const n = x.saves.length
+      await x.m.closeAll()
+      expect(x.saves).toHaveLength(n)
+      expect(x.saves.at(-1)).toHaveLength(2)
+    })
+
+    it('a restore reopens the given conversation and remembers it at once', () => {
+      const x = withSaved()
+      x.m.launch({ name: 'Alpha', path: 'C:\\alpha' }, 'resume', 80, 24, conv)
+      expect(x.saves.at(-1)).toEqual([
+        { dirName: 'Alpha', dirPath: 'C:\\alpha', conversationId: conv }
+      ])
+    })
+
+    it('a failing save does not break launching', () => {
+      const c2 = setup()
+      const m = new SessionManager({
+        ...c2.deps,
+        onSavedChanged: () => {
+          throw new Error('disk full')
+        }
+      })
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+      expect(() => m.launch(dir, 'new', 80, 24)).not.toThrow()
+      err.mockRestore()
+    })
+  })
 })
