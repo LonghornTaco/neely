@@ -21,8 +21,8 @@ export const QUIET_IN_TOOL_MS = 30000;
 
 const WAITING_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog', 'agent_needs_input']);
 
-export function initialStatus(at: number): StatusState {
-  return { status: 'idle', statusSince: at, toolDepth: 0, lastOutputAt: at, hooksSeen: false, quietWait: false };
+export function initialStatus(at: number, hooksExpected = false): StatusState {
+  return { status: 'idle', statusSince: at, toolDepth: 0, lastOutputAt: at, hooksSeen: hooksExpected, quietWait: false };
 }
 
 /** Move to `status`; statusSince changes only on a real change. quietWait is true only for inferred waits. */
@@ -33,16 +33,18 @@ function setStatus(s: StatusState, status: Status, at: number, quietWait = false
 
 function reduceHook(s: StatusState, name: string, notificationType: string | undefined, at: number): StatusState {
   const seen = { ...s, hooksSeen: true };
+  /** a hook that makes the session working is activity, same as output */
+  const active = { ...seen, lastOutputAt: at };
   switch (name) {
     case 'SessionStart':
       return { ...setStatus(seen, 'idle', at), toolDepth: 0 };
     case 'UserPromptSubmit':
-      return { ...setStatus(seen, 'working', at), toolDepth: 0 };
+      return { ...setStatus(active, 'working', at), toolDepth: 0 };
     case 'PreToolUse':
-      return { ...setStatus(seen, 'working', at), toolDepth: s.toolDepth + 1 };
+      return { ...setStatus(active, 'working', at), toolDepth: s.toolDepth + 1 };
     case 'PostToolUse':
     case 'PostToolUseFailure':
-      return { ...setStatus(seen, 'working', at), toolDepth: Math.max(0, s.toolDepth - 1) };
+      return { ...setStatus(active, 'working', at), toolDepth: Math.max(0, s.toolDepth - 1) };
     case 'PermissionRequest':
     case 'StopFailure':
       return setStatus(seen, 'waiting', at);

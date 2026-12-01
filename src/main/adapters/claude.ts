@@ -53,6 +53,7 @@ export function createClaudeAdapter(): AgentAdapter {
   return {
     id: 'claude',
     label: 'Claude Code',
+    reportsStatus: true,
     prepare({ dataDir, port }) {
       fs.mkdirSync(dataDir, { recursive: true })
       const file = path.join(dataDir, SETTINGS_FILE)

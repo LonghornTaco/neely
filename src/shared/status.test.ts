@@ -22,6 +22,19 @@ describe('constants and initial state', () => {
   });
 });
 
+describe('initialStatus hooksExpected', () => {
+  it('starts with hooksSeen true when hooks are expected', () => {
+    expect(initialStatus(5, true).hooksSeen).toBe(true);
+    expect(initialStatus(5).hooksSeen).toBe(false);
+  });
+  it('startup output does not flip an expecting session to working', () => {
+    expect(run(initialStatus(0, true), out(10)).status).toBe('idle');
+  });
+  it('SessionEnd resets hooksSeen even when expected', () => {
+    expect(run(initialStatus(0, true), hook('SessionEnd', 1)).hooksSeen).toBe(false);
+  });
+});
+
 describe('hooks', () => {
   it('SessionStart -> idle, depth 0', () => {
     const s = run(base(), hook('UserPromptSubmit', 1), hook('PreToolUse', 2), hook('SessionStart', 3));
@@ -107,6 +120,17 @@ describe('output and tick', () => {
 });
 
 describe('sequences', () => {
+  it.each(['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure'])(
+    '%s hook counts as activity (lastOutputAt)', (name) => {
+      expect(run(base(), hook(name, 700)).lastOutputAt).toBe(700);
+    });
+  it('hook activity keeps a session working through a tool gap', () => {
+    let s = run(base(), hook('PreToolUse', 0), hook('PostToolUse', 60000));
+    s = reduceStatus(s, tick(61000));
+    expect(s.status).toBe('working');
+    s = reduceStatus(s, tick(64000));
+    expect(s.status).toBe('waiting');
+  });
   it('escape interrupt: working with no tool goes waiting after 4s of silence', () => {
     let s = run(base(), hook('UserPromptSubmit', 0), out(1000));
     s = reduceStatus(s, tick(4999));

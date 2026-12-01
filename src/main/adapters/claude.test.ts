@@ -68,6 +68,7 @@ describe('createClaudeAdapter', () => {
     const a = createClaudeAdapter()
     expect(a.id).toBe('claude')
     expect(a.label).toBe('Claude Code')
+    expect(a.reportsStatus).toBe(true)
   })
   it('throws if command() is called before prepare()', () => {
     expect(() => createClaudeAdapter().command('new')).toThrow(/prepare/)
