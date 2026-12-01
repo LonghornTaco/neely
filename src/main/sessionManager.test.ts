@@ -208,6 +208,33 @@ describe('SessionManager', () => {
     expect(c.m.list()).toEqual([])
   })
 
+  it('close() kills the pty directly when killTree rejects, before removing', async () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.deps.killTree.mockRejectedValueOnce(new Error('boom'))
+    c.deps.emitRemoved.mockImplementationOnce(() => {
+      c.events.push(c.ptys[0].killed ? 'removed after pty.kill' : 'removed')
+    })
+    await expect(c.m.close(id)).rejects.toThrow('boom')
+    expect(c.ptys[0].killed).toBe(true)
+    expect(c.events).toEqual(['removed after pty.kill'])
+  })
+
+  it('close() keeps the killTree error when the fallback pty.kill also throws', async () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.deps.killTree.mockRejectedValueOnce(new Error('boom'))
+    c.ptys[0].kill = () => {
+      throw new Error('kill failed')
+    }
+    await expect(c.m.close(id)).rejects.toThrow('boom')
+    expect(c.m.list()).toEqual([])
+  })
+
+  it('close() does not call pty.kill when killTree succeeds', async () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    await c.m.close(id)
+    expect(c.ptys[0].killed).toBe(false)
+  })
+
   it('close() on an ended session only removes it', async () => {
     const { id } = c.m.launch(dir, 'new', 80, 24)
     c.ptys[0].exitCb()

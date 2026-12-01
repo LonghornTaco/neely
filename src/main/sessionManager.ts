@@ -116,14 +116,26 @@ export class SessionManager {
     for (const s of this.sessions.values()) if (!s.info.ended) this.apply(s, { type: 'tick', at })
   }
 
-  /** Live: kill the process tree, then remove. Always removes, even if killTree rejects (the error is rethrown after). */
+  /**
+   * Live: kill the process tree, then remove. Always removes, even if killTree rejects: then the
+   * pty is killed directly (best effort) and the killTree error is rethrown after removing.
+   */
   async close(id: SessionId): Promise<void> {
     const s = this.sessions.get(id)
     if (!s) return
     try {
       if (!s.info.ended) {
         s.info = { ...s.info, ended: true }
-        await this.deps.killTree(s.pty.pid)
+        try {
+          await this.deps.killTree(s.pty.pid)
+        } catch (err) {
+          try {
+            s.pty.kill()
+          } catch {
+            // best effort: the killTree error below is the one that matters
+          }
+          throw err
+        }
       }
     } finally {
       this.sessions.delete(id)
