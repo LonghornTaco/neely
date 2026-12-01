@@ -96,7 +96,10 @@ export class SessionManager {
   }
 
   write(id: SessionId, data: string): void {
-    this.live(id)?.pty.write(data)
+    const s = this.live(id)
+    if (!s) return
+    s.pty.write(data)
+    this.apply(s, { type: 'input', data, at: this.deps.now() })
   }
 
   resize(id: SessionId, cols: number, rows: number): void {

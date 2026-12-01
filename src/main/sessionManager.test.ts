@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { SessionManager, type PtyLike } from './sessionManager'
-import { QUIET_MS } from '@shared/status'
+import { HOOK_GRACE_MS, QUIET_MS } from '@shared/status'
 import { SESSION_ENV, SECRET_ENV } from './adapters/claude'
 import type { AgentAdapter } from './adapters/types'
 import type { SessionInfo } from '@shared/types'
@@ -254,6 +254,32 @@ describe('SessionManager', () => {
     c.ptys[1].exitCb()
     expect(c.m.isBusy(b.id)).toBe(false)
     expect(c.m.hasBusy()).toBe(false)
+  })
+
+  it('write feeds an input event: answering a permission prompt turns the session working', () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.m.handleHook({ sessionId: id, name: 'PermissionRequest' })
+    expect(c.m.list()[0].status).toBe('waiting')
+    c.advance(50)
+    c.m.write(id, '1')
+    expect(c.ptys[0].written).toEqual(['1'])
+    expect(c.m.list()[0]).toMatchObject({ status: 'working', statusSince: 1050 })
+    expect(c.updates.at(-1)?.status).toBe('working')
+  })
+
+  it('write of Enter with no hook ever seen falls back to output-only status after HOOK_GRACE_MS', () => {
+    const h = setup({ reportsStatus: true })
+    const { id } = h.m.launch(dir, 'new', 80, 24)
+    h.m.write(id, 'hi\r')
+    h.advance(HOOK_GRACE_MS - 1)
+    h.m.tick()
+    expect(h.m.list()[0].status).toBe('idle')
+    h.advance(1)
+    h.m.tick()
+    expect(h.m.list()[0].status).toBe('working')
+    h.advance(QUIET_MS)
+    h.m.tick()
+    expect(h.m.list()[0].status).toBe('waiting')
   })
 
   it('write and resize on an ended or unknown session are no-ops', () => {

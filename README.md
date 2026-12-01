@@ -77,11 +77,18 @@ Each session's status is a small state machine in `src/shared/status.ts`, fed by
    - `Stop` -> Finished
    - `SessionEnd` -> Idle
    - Focusing a Finished session (opening it from the grid or strip, or clicking its pane) -> Idle
-2. Terminal output activity (fallback). Some moments fire no hook: pressing Escape mid-response,
+2. What you type. Nothing fires a hook between answering a permission prompt and the tool
+   finishing, so while a session shows Needs input because of a hook, sending Enter, a single
+   digit 1-9 or Escape counts as the answer and the session shows Working. Other keys (arrows,
+   typing) change nothing. If Claude is in fact still waiting, the quiet rule below or its next
+   hook brings Needs input back.
+3. Terminal output activity (fallback). Some moments fire no hook: pressing Escape mid-response,
    for example. So when a session is Working, outside a tool call, and its terminal has been
    quiet for 4 s (30 s inside a tool call), it shows Needs input; output resumes Working. A
    session that has seen no hooks at all (for example `claude` typed by hand after Claude
-   exited) uses output only: output flowing = Working, quiet = Needs input.
+   exited) uses output only: output flowing = Working, quiet = Needs input. The same applies
+   when hooks never arrive (disabled or blocked): if no hook has arrived 3 s after the first
+   Enter you send, the session switches to output only until a hook does arrive.
 
 When the two disagree the app leans to Needs input, because showing Working or Idle while
 Claude is waiting for you is the failure that matters.

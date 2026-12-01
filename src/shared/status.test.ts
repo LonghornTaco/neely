@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  initialStatus, reduceStatus, formatAge, QUIET_MS, QUIET_IN_TOOL_MS,
+  initialStatus, reduceStatus, formatAge, QUIET_MS, QUIET_IN_TOOL_MS, HOOK_GRACE_MS,
   type StatusState, type StatusEvent,
 } from './status';
 
@@ -9,6 +9,7 @@ const hook = (name: string, at: number, notificationType?: string): StatusEvent 
 const out = (at: number): StatusEvent => ({ type: 'output', at });
 const tick = (at: number): StatusEvent => ({ type: 'tick', at });
 const focus = (at: number): StatusEvent => ({ type: 'focused', at });
+const input = (data: string, at: number): StatusEvent => ({ type: 'input', data, at });
 const run = (s: StatusState, ...es: StatusEvent[]) => es.reduce(reduceStatus, s);
 const base = () => initialStatus(0);
 
@@ -16,8 +17,10 @@ describe('constants and initial state', () => {
   it('has the expected values', () => {
     expect(QUIET_MS).toBe(4000);
     expect(QUIET_IN_TOOL_MS).toBe(30000);
+    expect(HOOK_GRACE_MS).toBe(3000);
     expect(initialStatus(5)).toEqual({
       status: 'idle', statusSince: 5, toolDepth: 0, lastOutputAt: 5, hooksSeen: false, quietWait: false,
+      everHook: false, enterWithoutHookAt: null,
     });
   });
 });
@@ -89,7 +92,7 @@ describe('hooks', () => {
   });
   it('unknown hook changes nothing except hooksSeen', () => {
     const s = run(base(), hook('Whatever', 1));
-    expect(s).toEqual({ ...base(), hooksSeen: true });
+    expect(s).toEqual({ ...base(), hooksSeen: true, everHook: true });
   });
 });
 
@@ -188,6 +191,103 @@ describe('sequences', () => {
     expect(s.statusSince).toBe(500);
     s = reduceStatus(s, hook('PermissionRequest', 600));
     expect(s.statusSince).toBe(500);
+  });
+});
+
+describe('hooks never arrive (F3)', () => {
+  const expecting = () => initialStatus(0, true);
+  it('Enter with no hook ever seen falls back to output-only status after the grace period', () => {
+    let s = run(expecting(), input('hi\r', 1000));
+    expect(s.enterWithoutHookAt).toBe(1000);
+    s = reduceStatus(s, tick(1000 + HOOK_GRACE_MS - 1));
+    expect(s.status).toBe('idle');
+    expect(s.hooksSeen).toBe(true);
+    s = reduceStatus(s, tick(1000 + HOOK_GRACE_MS));
+    expect(s.status).toBe('working');
+    expect(s.hooksSeen).toBe(false);
+    expect(s.lastOutputAt).toBe(1000 + HOOK_GRACE_MS);
+    expect(s.enterWithoutHookAt).toBe(null);
+    // from here the hookless rules apply: quiet -> waiting, output -> working
+    s = reduceStatus(s, tick(1000 + HOOK_GRACE_MS + QUIET_MS));
+    expect(s.status).toBe('waiting');
+    expect(s.quietWait).toBe(true);
+    expect(reduceStatus(s, out(9000)).status).toBe('working');
+  });
+  it('keeps the first unanswered Enter time', () => {
+    const s = run(expecting(), input('\r', 1000), input('\r', 2500));
+    expect(s.enterWithoutHookAt).toBe(1000);
+    expect(reduceStatus(s, tick(1000 + HOOK_GRACE_MS)).status).toBe('working');
+  });
+  it('input without Enter does not start the grace period', () => {
+    const s = run(expecting(), input('abc', 1000), input('\x1b[A', 1100));
+    expect(s.enterWithoutHookAt).toBe(null);
+    expect(reduceStatus(s, tick(99999)).status).toBe('idle');
+  });
+  it('a hook within the grace period cancels the fallback', () => {
+    let s = run(expecting(), input('hi\r', 1000), hook('UserPromptSubmit', 1100));
+    expect(s.everHook).toBe(true);
+    expect(s.enterWithoutHookAt).toBe(null);
+    s = reduceStatus(s, tick(1000 + HOOK_GRACE_MS));
+    expect(s.hooksSeen).toBe(true);
+  });
+  it('once any hook has arrived, Enter never starts the grace period', () => {
+    const s = run(expecting(), hook('Stop', 10), input('\r', 1000));
+    expect(s.enterWithoutHookAt).toBe(null);
+    expect(reduceStatus(s, tick(1000 + HOOK_GRACE_MS)).hooksSeen).toBe(true);
+  });
+  it('a hook arriving after the fallback restores hook-driven status', () => {
+    const s = run(expecting(), input('\r', 0), tick(HOOK_GRACE_MS), hook('UserPromptSubmit', 5000));
+    expect(s.hooksSeen).toBe(true);
+    expect(s.everHook).toBe(true);
+    expect(s.status).toBe('working');
+  });
+  it('a session not expecting hooks is unaffected by the grace period', () => {
+    const s = run(base(), input('\r', 0), tick(HOOK_GRACE_MS));
+    expect(s.status).toBe('idle');
+    expect(s.hooksSeen).toBe(false);
+  });
+});
+
+describe('answering a hook wait (F4)', () => {
+  const permission = () => run(initialStatus(0, true), hook('PreToolUse', 1), hook('PermissionRequest', 2));
+  it.each([
+    ['Enter', '\r'],
+    ['text with Enter', 'no thanks\r'],
+    ['digit 1', '1'],
+    ['digit 9', '9'],
+    ['Escape', '\x1b'],
+  ])('%s answers the wait: working, activity now', (_n, data) => {
+    const s = reduceStatus(permission(), input(data, 500));
+    expect(s.status).toBe('working');
+    expect(s.statusSince).toBe(500);
+    expect(s.lastOutputAt).toBe(500);
+    expect(s.quietWait).toBe(false);
+  });
+  it.each([
+    ['arrow down', '\x1b[B'],
+    ['typing', 'abc'],
+    ['digit 0', '0'],
+    ['two digits', '12'],
+    ['Tab', '\t'],
+  ])('%s does not answer the wait', (_n, data) => {
+    expect(reduceStatus(permission(), input(data, 500))).toEqual(permission());
+  });
+  it('input does not change a quiet wait (output does)', () => {
+    const s = run(initialStatus(0, true), hook('UserPromptSubmit', 0), tick(QUIET_MS));
+    expect(s.quietWait).toBe(true);
+    expect(reduceStatus(s, input('\r', 5000)).status).toBe('waiting');
+  });
+  it('if Claude is still waiting, the quiet rule or the next hook brings amber back', () => {
+    let s = reduceStatus(permission(), input('1', 500));
+    s = reduceStatus(s, hook('PermissionRequest', 600));
+    expect(s.status).toBe('waiting');
+    s = reduceStatus(permission(), input('1', 500));
+    // inside a tool call the quiet limit is QUIET_IN_TOOL_MS
+    expect(reduceStatus(s, tick(500 + QUIET_IN_TOOL_MS)).status).toBe('waiting');
+  });
+  it('input does not change idle, working or finished', () => {
+    for (const st of [initialStatus(0, true), run(base(), hook('UserPromptSubmit', 0)), run(base(), hook('Stop', 0))])
+      expect(reduceStatus(st, input('1', 5)).status).toBe(st.status);
   });
 });
 
