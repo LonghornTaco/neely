@@ -8,6 +8,7 @@ import { quoteDroppedPaths } from '@shared/quoting'
 import { TERMINAL_FONT, TERMINAL_FONT_SIZE, TERMINAL_THEME } from '../theme'
 import { handleTermData, handleTermKey, type InputDeps } from './input'
 import { DataRouter } from './dataRouter'
+import { createLinkHandler } from './links'
 import { gridFor } from './grid'
 
 type Size = { width: number; height: number }
@@ -150,7 +151,9 @@ export const terminals = {
   create(id: SessionId, size?: Size): void {
     if (entries.has(id)) return
     ensureSubscribed()
+    const openLink = (url: string): void => window.am.openExternal(url)
     const term = new Terminal({
+      linkHandler: createLinkHandler(openLink),
       fontFamily: TERMINAL_FONT,
       fontSize: TERMINAL_FONT_SIZE,
       scrollback: 5000,
@@ -159,7 +162,7 @@ export const terminals = {
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
-    term.loadAddon(new WebLinksAddon((_e, url) => window.am.openExternal(url)))
+    term.loadAddon(new WebLinksAddon((_e, url) => openLink(url)))
 
     const wrapper = document.createElement('div')
     wrapper.style.cssText = 'width:100%;height:100%;overflow:hidden'
