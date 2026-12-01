@@ -49,6 +49,15 @@ describe('decideKey', () => {
       kind: 'default'
     })
   })
+  // keyup is default (not swallow): xterm sends nothing on keyup, and the copy already
+  // happened on keydown, so there is nothing to suppress.
+  it('keyup Ctrl+C with a selection is default', () => {
+    expect(decideKey(ev('keyup', 'c', { ctrlKey: true }), true)).toEqual({ kind: 'default' })
+  })
+  it('Meta+V and Ctrl+Enter are default', () => {
+    expect(decideKey(ev('keydown', 'v', { metaKey: true }), false)).toEqual({ kind: 'default' })
+    expect(decideKey(ev('keydown', 'Enter', { ctrlKey: true }), false)).toEqual({ kind: 'default' })
+  })
   it('unmodified v is default', () => {
     expect(decideKey(ev('keydown', 'v'), false)).toEqual({ kind: 'default' })
   })

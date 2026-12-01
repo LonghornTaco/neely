@@ -6,7 +6,7 @@ import '@xterm/xterm/css/xterm.css'
 import type { SessionId } from '@shared/types'
 import { quoteDroppedPaths } from '@shared/quoting'
 import { TERMINAL_FONT, TERMINAL_FONT_SIZE, TERMINAL_THEME } from '../theme'
-import { decideKey } from './keys'
+import { handleTermData, handleTermKey, type InputDeps } from './input'
 import { DataRouter } from './dataRouter'
 import { gridFor } from './grid'
 
@@ -68,8 +68,10 @@ function pasteFromClipboard(term: Terminal): void {
 function copySelection(term: Terminal): void {
   const text = term.getSelection()
   if (!text) return
-  void navigator.clipboard.writeText(text).catch(() => {})
-  term.clearSelection()
+  void navigator.clipboard
+    .writeText(text)
+    .then(() => term.clearSelection())
+    .catch(() => {})
 }
 
 function disposeWebgl(e: Entry): void {
@@ -124,29 +126,15 @@ export const terminals = {
     }
     entries.set(id, entry)
 
-    term.onData((d) => window.am.write(id, d))
-    term.attachCustomKeyEventHandler((e) => {
-      const action = decideKey(e, term.hasSelection())
-      switch (action.kind) {
-        case 'default':
-          return true
-        case 'send':
-          e.preventDefault()
-          window.am.write(id, action.data)
-          return false
-        case 'paste':
-          e.preventDefault() // stop the browser paste event from pasting a second time
-          pasteFromClipboard(term)
-          return false
-        case 'copy':
-          e.preventDefault()
-          copySelection(term)
-          return false
-        case 'swallow':
-          e.preventDefault()
-          return false
-      }
-    })
+    const inputDeps: InputDeps = {
+      isInteractive: () => entry.interactive,
+      hasSelection: () => term.hasSelection(),
+      write: (d) => window.am.write(id, d),
+      paste: () => pasteFromClipboard(term),
+      copy: () => copySelection(term)
+    }
+    term.onData((d) => handleTermData(inputDeps, d))
+    term.attachCustomKeyEventHandler((e) => handleTermKey(inputDeps, e))
     wrapper.addEventListener('contextmenu', (e) => {
       if (!entry.interactive) return
       e.preventDefault()
@@ -163,7 +151,10 @@ export const terminals = {
     if (!e.opened) {
       e.term.open(e.wrapper)
       e.opened = true
-      if (e.interactive) loadWebgl(e)
+      if (e.interactive) {
+        loadWebgl(e)
+        e.term.focus() // setInteractive(true) ran before the first open
+      }
     }
   },
 
@@ -184,6 +175,9 @@ export const terminals = {
     const e = entries.get(id)
     if (!e) return
     e.natural = { width: widthPx, height: heightPx }
+    // FitAddon.proposeDimensions is deliberately the primary path (it reads the real renderer
+    // metrics). measureCell/gridFor is only the pre-open fallback; measureCell is also the
+    // launch-size helper for callers that have no terminal yet.
     let dims: { cols: number; rows: number } | undefined
     if (e.opened && e.wrapper.isConnected) {
       e.wrapper.style.width = `${widthPx}px`
@@ -207,12 +201,12 @@ export const terminals = {
 
   dropFiles(id: SessionId, files: File[]): void {
     const e = entries.get(id)
-    if (!e || files.length === 0) return
+    if (!e || !e.interactive || files.length === 0) return
     e.term.paste(quoteDroppedPaths(files.map((f) => window.am.pathForFile(f))))
   },
 
   dispose(id: SessionId): void {
-    router.drop(id)
+    router.dispose(id) // late pty data for this id is discarded, not buffered
     const e = entries.get(id)
     if (!e) return
     disposeWebgl(e)

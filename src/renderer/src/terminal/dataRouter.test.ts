@@ -34,6 +34,20 @@ describe('DataRouter', () => {
     r.push('a', 'x')
     expect(got).toEqual([])
   })
+  it('dispose drops late data until register or drop', () => {
+    const r = new DataRouter()
+    r.register('a', () => {})
+    r.dispose('a')
+    r.push('a', 'late')
+    const got: string[] = []
+    r.register('a', (d) => got.push(d))
+    expect(got).toEqual([])
+    r.dispose('a')
+    r.drop('a')
+    r.push('a', 'x')
+    r.register('a', (d) => got.push(d))
+    expect(got).toEqual(['x'])
+  })
   it('does not leak buffered data across ids', () => {
     const r = new DataRouter()
     r.push('a', '1')
