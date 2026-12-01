@@ -13,8 +13,8 @@ afterEach(() => {
 })
 
 const file = (): string => path.join(dir, 'config.json')
-const a = { id: 'a', name: 'Alpha', path: 'C:\alpha' }
-const b = { id: 'b', name: 'Beta', path: 'C:\beta' }
+const a = { id: 'a', name: 'Alpha', path: 'C:\\alpha' }
+const b = { id: 'b', name: 'Beta', path: 'C:\\beta' }
 
 describe('config', () => {
   it('returns [] when the file is missing', () => {

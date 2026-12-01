@@ -7,6 +7,14 @@ export function isPositiveInt(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v > 0
 }
 
+/** Largest terminal width or height (in cells) the renderer may ask for. */
+export const MAX_TERMINAL_DIM = 1000
+
+/** A terminal column or row count: an integer from 1 to MAX_TERMINAL_DIM. */
+export function isTerminalDim(v: unknown): v is number {
+  return isPositiveInt(v) && v <= MAX_TERMINAL_DIM
+}
+
 export function isLaunchMode(v: unknown): v is LaunchMode {
   return v === 'new' || v === 'continue' || v === 'resume'
 }

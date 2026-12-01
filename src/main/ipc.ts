@@ -4,7 +4,7 @@ import { loadDirs, saveDirs } from './config'
 import type { SessionManager } from './sessionManager'
 import { isNonEmptyString } from '@shared/validate'
 import { confirmBusy } from './dialogs'
-import { isAllowedExternalUrl, isDirEntryList, isLaunchMode, isPositiveInt } from './ipcValidation'
+import { isAllowedExternalUrl, isDirEntryList, isLaunchMode, isTerminalDim } from './ipcValidation'
 
 type LaunchResult = { ok: true; session: SessionInfo } | { ok: false; error: string }
 
@@ -47,8 +47,8 @@ export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
       if (
         !isNonEmptyString(dirId) ||
         !isLaunchMode(mode) ||
-        !isPositiveInt(cols) ||
-        !isPositiveInt(rows)
+        !isTerminalDim(cols) ||
+        !isTerminalDim(rows)
       )
         return { ok: false, error: 'Invalid launch request' }
       const dir: DirEntry | undefined = loadDirs(configDir).find((d) => d.id === dirId)
@@ -66,7 +66,7 @@ export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
   })
 
   ipcMain.on(IPC.resize, (_e, id: unknown, cols: unknown, rows: unknown) => {
-    if (isNonEmptyString(id) && isPositiveInt(cols) && isPositiveInt(rows))
+    if (isNonEmptyString(id) && isTerminalDim(cols) && isTerminalDim(rows))
       manager.resize(id, cols, rows)
   })
 

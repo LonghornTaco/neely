@@ -5,7 +5,8 @@ import {
   isAllowedExternalUrl,
   isDirEntryList,
   isLaunchMode,
-  isPositiveInt
+  isPositiveInt,
+  isTerminalDim
 } from './ipcValidation'
 
 describe('isPositiveInt', () => {
@@ -13,6 +14,13 @@ describe('isPositiveInt', () => {
     expect(isPositiveInt(80)).toBe(true)
     for (const v of [0, -1, 1.5, NaN, Infinity, '80', null, undefined])
       expect(isPositiveInt(v)).toBe(false)
+  })
+})
+
+describe('isTerminalDim', () => {
+  it('accepts integers from 1 to 1000', () => {
+    for (const v of [1, 80, 1000]) expect(isTerminalDim(v)).toBe(true)
+    for (const v of [0, -1, 1001, 100000, 1.5, NaN, '80', null]) expect(isTerminalDim(v)).toBe(false)
   })
 })
 
