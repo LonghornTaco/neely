@@ -1,12 +1,11 @@
 /**
- * A read-only child of a session: a subagent it started, or a command it left running in the
- * background (a shell). It only takes instructions from its parent.
+ * A read-only child of a session: a subagent it started, or a command it has running in the
+ * background (a shell). It only takes instructions from its parent. A subagent stays listed once
+ * it has finished; a shell is listed only while it runs.
  */
 export interface SubagentInfo {
   /** Set for a background shell; a subagent has none. */
   kind?: 'shell'
-  /** A shell only: how it ended ("completed", "failed", "stopped", ...). */
-  result?: string
   /** Claude Code's agent id, as in the transcript file name `agent-<id>.jsonl`. */
   id: string
   /** Agent type, for example "Explore" or "general-purpose". */
@@ -158,7 +157,6 @@ export function sameSubagents(a: SubagentInfo[] | undefined, b: SubagentInfo[]):
         k.startedAt === b[i].startedAt &&
         k.description === b[i].description &&
         k.kind === b[i].kind &&
-        k.result === b[i].result &&
         k.type === b[i].type
     )
   )

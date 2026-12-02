@@ -227,9 +227,7 @@ function SubagentReader({
               <span className="kid-text">
                 {kid.status === 'working'
                   ? 'Running ...'
-                  : kid.kind === 'shell'
-                    ? `Ended: ${kid.result ?? 'finished'}`
-                    : `Returned its findings to ${parent.dirName}`}
+                  : `Returned its findings to ${parent.dirName}`}
               </span>
             </div>
           </>

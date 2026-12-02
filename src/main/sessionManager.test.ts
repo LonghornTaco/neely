@@ -615,14 +615,12 @@ describe('SessionManager', () => {
   })
 
   describe('background shells', () => {
-    const record = (status: 'working' | 'finished'): ShellRecord => ({
+    const record: ShellRecord = {
       id: 'bshell001',
       command: 'npm test',
       description: 'Run the tests',
-      status,
-      startedAt: 1500,
-      ...(status === 'finished' ? { endedAt: 2500, result: 'completed' } : {})
-    })
+      startedAt: 1500
+    }
     const agent = {
       id: 'k1',
       type: 'Explore',
@@ -635,7 +633,7 @@ describe('SessionManager', () => {
       vi.useFakeTimers()
       try {
         const c2 = setup()
-        let status: 'working' | 'finished' = 'working'
+        let running = true
         const readShells = vi.fn(
           async (
             file: string,
@@ -645,7 +643,7 @@ describe('SessionManager', () => {
             file,
             offset: (prev?.offset ?? 0) + 1,
             carry: Buffer.alloc(0),
-            scan: { pending: new Map(), shells: new Map([['bshell001', record(status)]]) }
+            scan: { pending: new Map(), shells: new Map(running ? [['bshell001', record]] : []) }
           })
         )
         const readShellOutput = vi.fn(async (_s: ShellRecord) => [
@@ -674,17 +672,16 @@ describe('SessionManager', () => {
           }
         ])
         expect(await m.subagentTranscript(id, 'bshell001')).toEqual([{ kind: 'out', text: 'ok' }])
-        expect(readShellOutput).toHaveBeenCalledWith(record('working'))
+        expect(readShellOutput).toHaveBeenCalledWith(record)
         expect(await m.subagentTranscript(id, 'k1')).toEqual([{ kind: 'task', text: 'Find' }])
 
-        status = 'finished'
+        // a shell that has ended is no longer a child
+        running = false
         m.handleHook({ sessionId: id, name: 'Stop' })
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
         expect(readShells.mock.calls[1][1]?.offset).toBe(1)
-        expect(m.list()[0].subagents?.[1]).toMatchObject({
-          status: 'finished',
-          result: 'completed'
-        })
+        expect(m.list()[0].subagents).toEqual([agent])
+        expect(await m.subagentTranscript(id, 'bshell001')).toEqual([])
 
         // another conversation: what was found no longer applies
         m.handleHook({ sessionId: id, name: 'SessionStart', transcriptPath: 'new.jsonl' })

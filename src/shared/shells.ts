@@ -1,17 +1,16 @@
 import { resultText, type SubagentInfo } from './subagents'
 
-/** A command a session left running in the background (Claude Code calls it a shell). */
+/**
+ * A command a session has running in the background (Claude Code calls it a shell). Only running
+ * ones are kept: a shell is forgotten the moment it ends.
+ */
 export interface ShellRecord {
   /** Claude Code's task id, for example "bwnr1s3gz". */
   id: string
   command: string
   /** The short description Claude gave the command; may be empty. */
   description: string
-  status: 'working' | 'finished'
-  /** How it ended, in Claude Code's words ("completed", "failed", ...) or "stopped". */
-  result?: string
   startedAt: number
-  endedAt?: number
   /** Where Claude Code writes its output, as the transcript states it. Not validated here. */
   outputFile?: string
 }
@@ -20,6 +19,7 @@ export interface ShellRecord {
 export interface ShellScan {
   /** Commands that were started and have no result line yet, by tool-use id. */
   pending: Map<string, { command: string; description: string }>
+  /** The shells still running, by task id. */
   shells: Map<string, ShellRecord>
 }
 
@@ -49,8 +49,8 @@ function tag(text: string, name: string): string {
 /**
  * Reads more transcript lines (oldest first) into `scan`. A background shell shows up three
  * times: the command Claude ran, that command's result carrying a `backgroundTaskId` (it is
- * running), and later a task notification with the same id and how it ended (or Claude stopping
- * it). Shells started before `since` are ignored: they belonged to an earlier run of the session
+ * running), and later a task notification with the same id (or Claude stopping it), at which
+ * point it is dropped. Shells started before `since` are ignored: they belonged to an earlier run of the session
  * and died with it. `now` dates lines that carry no timestamp.
  */
 export function scanShellLines(scan: ShellScan, lines: string[], since: number, now: number): void {
@@ -92,7 +92,7 @@ export function scanShellLines(scan: ShellScan, lines: string[], since: number, 
           if (scan.pending.size > PENDING_MAX)
             scan.pending.delete(scan.pending.keys().next().value as string)
         } else if (STOP_TOOLS.has(str(b.name))) {
-          end(scan, str(input.task_id) || str(input.shell_id), 'stopped', at)
+          scan.shells.delete(str(input.task_id) || str(input.shell_id))
         }
       }
       continue
@@ -115,7 +115,6 @@ export function scanShellLines(scan: ShellScan, lines: string[], since: number, 
         id: taskId,
         command: started?.command ?? '',
         description: started?.description ?? '',
-        status: 'working',
         startedAt: at,
         ...(file ? { outputFile: file } : {})
       })
@@ -130,23 +129,8 @@ export function scanShellLines(scan: ShellScan, lines: string[], since: number, 
           ? str(content)
           : ''
     if (!note.includes('<task-notification>')) continue
-    const id = tag(note, 'task-id')
-    const shell = scan.shells.get(id)
-    if (shell && !shell.outputFile && tag(note, 'output-file'))
-      shell.outputFile = tag(note, 'output-file')
-    end(scan, id, tag(note, 'status') || 'finished', at)
+    scan.shells.delete(tag(note, 'task-id'))
   }
-}
-
-function end(scan: ShellScan, id: string, result: string, at: number): void {
-  const shell = scan.shells.get(id)
-  if (!shell || shell.status === 'finished') return
-  scan.shells.set(id, {
-    ...shell,
-    status: 'finished',
-    result,
-    endedAt: Math.max(at, shell.startedAt)
-  })
 }
 
 /** The first line of a command, for where there is no description. */
@@ -154,7 +138,7 @@ function firstLine(command: string): string {
   return command.trim().split(/\r?\n/)[0] ?? ''
 }
 
-/** The shells as children of their session, oldest first: listed with its subagents. */
+/** The running shells as children of their session, oldest first: listed with its subagents. */
 export function shellKids(scan: ShellScan): SubagentInfo[] {
   return [...scan.shells.values()]
     .sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
@@ -163,9 +147,7 @@ export function shellKids(scan: ShellScan): SubagentInfo[] {
       kind: 'shell' as const,
       type: 'shell',
       description: s.description || firstLine(s.command),
-      status: s.status,
-      startedAt: s.startedAt,
-      ...(s.endedAt !== undefined ? { endedAt: s.endedAt } : {}),
-      ...(s.result ? { result: s.result } : {})
+      status: 'working' as const,
+      startedAt: s.startedAt
     }))
 }

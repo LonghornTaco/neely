@@ -182,10 +182,12 @@ export class SessionManager {
       session.gone = true
       session.onGone?.()
       if (this.sessions.get(id) !== session || session.info.ended) return
-      // its subagents died with it: none is left running
-      const subagents = session.info.subagents?.map((k) =>
-        k.status === 'working' ? { ...k, status: 'finished' as const, endedAt: d.now() } : k
-      )
+      // its children died with it: no subagent is left running, and its shells are gone
+      const subagents = session.info.subagents
+        ?.filter((k) => k.kind !== 'shell')
+        .map((k) =>
+          k.status === 'working' ? { ...k, status: 'finished' as const, endedAt: d.now() } : k
+        )
       session.info = {
         ...session.info,
         ended: true,

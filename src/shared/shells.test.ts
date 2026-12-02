@@ -59,7 +59,6 @@ describe('scanShellLines', () => {
         id: 'bwnr1s3gz',
         command: CMD.command,
         description: 'Run every check',
-        status: 'working',
         startedAt: 2000,
         outputFile: OUT
       }
@@ -76,19 +75,21 @@ describe('scanShellLines', () => {
     ])
   })
 
-  it('ends it at the queued notification, and the repeat changes nothing', () => {
+  it('drops it at the queued notification, and the repeat changes nothing', () => {
     const scan = newShellScan()
-    scanShellLines(scan, [start('u1', CMD), running('u1', 'bwnr1s3gz')], 0, 0)
+    scanShellLines(
+      scan,
+      [start('u1', CMD), running('u1', 'bwnr1s3gz'), start('u2', CMD), running('u2', 'bother001')],
+      0,
+      0
+    )
     scanShellLines(scan, [queued('bwnr1s3gz', 'completed')], 0, 0)
+    expect(shellKids(scan).map((k) => k.id)).toEqual(['bother001'])
     scanShellLines(scan, [told('bwnr1s3gz', 'failed')], 0, 0)
-    expect(shellKids(scan)[0]).toMatchObject({
-      status: 'finished',
-      result: 'completed',
-      endedAt: 9000
-    })
+    expect(shellKids(scan).map((k) => k.id)).toEqual(['bother001'])
   })
 
-  it('ends it when Claude stops it', () => {
+  it('drops it when Claude stops it', () => {
     const scan = newShellScan()
     const stop = JSON.stringify({
       type: 'assistant',
@@ -98,11 +99,7 @@ describe('scanShellLines', () => {
       }
     })
     scanShellLines(scan, [start('u1', CMD), running('u1', 'bwnr1s3gz'), stop], 0, 0)
-    expect(shellKids(scan)[0]).toMatchObject({
-      status: 'finished',
-      result: 'stopped',
-      endedAt: 5000
-    })
+    expect(shellKids(scan)).toEqual([])
   })
 
   it('ignores shells from before the cutoff, subagent lines, other notifications and bad lines', () => {

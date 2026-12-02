@@ -72,7 +72,7 @@ describe('readShells', () => {
 
     fs.appendFileSync(transcript, `${ended('bshell001')}\n`)
     tail = await readShells(transcript, tail, 0, 0)
-    expect(shellKids(tail.scan)).toMatchObject([{ status: 'finished', result: 'completed' }])
+    expect(shellKids(tail.scan)).toEqual([])
     expect(await readShells(transcript, tail, 0, 0)).toEqual(tail)
   })
 
@@ -95,7 +95,6 @@ describe('readShellOutput', () => {
     id: 'bshell001',
     command: 'npm test',
     description: '',
-    status: 'working',
     startedAt: 0,
     outputFile: path.join(tasks, 'bshell001.output'),
     ...over

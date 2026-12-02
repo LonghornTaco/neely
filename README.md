@@ -313,14 +313,15 @@ files are only read. See `src/shared/subagents.ts` and `src/main/subagents.ts`.
 ### Background shells
 
 A command a Claude Code session leaves running in the background (what its status bar counts as
-"1 shell") is listed with the session's subagents, as a child of type `shell`. Its tile shows the
-command's description, whether it is still running and for how long. Clicking it shows the
-command and the end of its output (the last 32 KB), refreshed while it runs. The count on a tile
-includes shells; hovering it says how many of each.
+"1 shell") is listed with the session's subagents, as a child of type `shell`, for as long as it
+runs. Its tile shows the command's description and how long it has been running. Clicking it
+shows the command and the end of its output (the last 32 KB), refreshed while it runs. When the
+command ends (or Claude stops it) its tile goes away, and its output view closes with it. The
+count on a tile includes shells; hovering it says how many of each.
 
 Where it comes from: the session's transcript. A command's result line carries a
 `backgroundTaskId` when the command was put in the background, and a task notification with the
-same id (or Claude stopping it) marks its end. The app reads only what the transcript has gained
+same id (or Claude stopping it) marks its end, which removes it from the list. The app reads only what the transcript has gained
 since its last look, at the same moments it looks for subagents. The output is read from the
 file Claude Code writes it to, and only if that is `<id>.output` in a `tasks` folder under
 Claude Code's temp folder. Limits: only shells started after the app launched the session are
