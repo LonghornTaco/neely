@@ -46,8 +46,8 @@ const SESSIONS = [
   id: `s${i + 1}`,
   dirName: name,
   dirPath: `C:\\projects\\${name}`,
-  agentId: 'claude',
-  agentLabel: 'Claude Code',
+  agentId: ['claude', 'codex', 'copilot', 'cursor', 'grok', 'hermes'][i % 6],
+  agentLabel: ['Claude Code', 'Codex', 'Copilot', 'Cursor', 'Grok', 'Hermes'][i % 6],
   status,
   statusSince: now - age,
   ended: i === 7,
@@ -161,6 +161,7 @@ const am = {
   openExternal: () => {},
   subagentTranscript: async () => KID_TRANSCRIPT,
   restoreSessions: async () => ({ sessions: [], skipped: [] }),
+  installedAgents: async () => ['claude', 'codex'],
   getSettings: async () => ({
     restoreSessions: false,
     notifyNeedsInput: true,

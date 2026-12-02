@@ -16,7 +16,8 @@ const am: AmApi = {
   saveDirs: (dirs) => ipcRenderer.invoke(IPC.saveDirs, dirs),
   pickFolder: () => ipcRenderer.invoke(IPC.pickFolder),
   listSessions: () => ipcRenderer.invoke(IPC.list),
-  launch: (dirId, mode, cols, rows) => ipcRenderer.invoke(IPC.launch, dirId, mode, cols, rows),
+  launch: (dirId, mode, cols, rows, agent) =>
+    ipcRenderer.invoke(IPC.launch, dirId, mode, cols, rows, agent),
   write: (id, data) => ipcRenderer.send(IPC.write, id, data),
   resize: (id, cols, rows) => ipcRenderer.send(IPC.resize, id, cols, rows),
   close: (id) => ipcRenderer.invoke(IPC.close, id),
@@ -28,6 +29,7 @@ const am: AmApi = {
   subagentTranscript: (id, agentId) => ipcRenderer.invoke(IPC.subagentTranscript, id, agentId),
   restoreSessions: (cols, rows) => ipcRenderer.invoke(IPC.restore, cols, rows),
   getSettings: () => ipcRenderer.invoke(IPC.getSettings),
+  installedAgents: () => ipcRenderer.invoke(IPC.installedAgents),
   saveSettings: (settings) => ipcRenderer.invoke(IPC.saveSettings, settings),
   onData: (cb) => subscribe(IPC.data, cb),
   onUpdated: (cb) => subscribe(IPC.updated, cb),

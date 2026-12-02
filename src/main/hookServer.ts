@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import http from 'http'
 import type { AddressInfo } from 'net'
 import { extractTranscriptPath } from '@shared/context'
-import { SECRET_HEADER, SESSION_HEADER } from './adapters/claude'
+import { SECRET_HEADER, SESSION_HEADER } from './adapters/types'
 
 /** Only the start of a hook body is kept: enough to find transcript_path, never the tool input. */
 const BODY_KEEP = 64 * 1024
@@ -11,7 +11,7 @@ export interface HookEvent {
   sessionId: string
   name: string
   notificationType?: string
-  /** Where Claude Code says this session's transcript is. Not validated here. */
+  /** Where the agent says this session's transcript is. Not validated here. */
   transcriptPath?: string
 }
 

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { AGENTS, agentDef, isAgentKind, pickAgent } from '@shared/agents'
 import type { DirEntry, LaunchMode } from '@shared/types'
 import { addDir, removeDir, renameDir } from '@shared/dirs'
-import { useStore } from '../store'
+import { NO_AGENT, useStore } from '../store'
 import { XIcon } from './XIcon'
 
 const FOLDER_ICON = (
@@ -39,18 +40,24 @@ function NoDirs(): React.JSX.Element {
   )
 }
 
-function LaunchRow({ dir }: { dir: DirEntry }): React.JSX.Element {
+/** The other ways to start a session; an agent only gets the ones it has. */
+const SECONDARY: { mode: LaunchMode; label: string }[] = [
+  { mode: 'continue', label: 'Continue last' },
+  { mode: 'resume', label: 'Resume...' }
+]
+
+function LaunchRow({ dir }: { dir: DirEntry }): React.JSX.Element | null {
   const launch = useStore((s) => s.launch)
-  const secondary: { mode: LaunchMode; label: string }[] = [
-    { mode: 'continue', label: 'Continue last' },
-    { mode: 'resume', label: 'Resume...' }
-  ]
+  const kind = useStore((s) => pickAgent(s.launchAgent, s.installedAgents))
+  if (!kind) return null
+  const { label: agent, modes } = agentDef(kind)
+  const secondary = SECONDARY.filter((b) => modes.includes(b.mode))
   return (
     <div className="launch-row">
       <button
         type="button"
         className="launch-main"
-        aria-label={`Launch Claude Code in ${dir.name}`}
+        aria-label={`Launch ${agent} in ${dir.name}`}
         onClick={() => void launch(dir.id, 'new')}
       >
         {FOLDER_ICON}
@@ -65,7 +72,7 @@ function LaunchRow({ dir }: { dir: DirEntry }): React.JSX.Element {
             key={b.mode}
             type="button"
             className="launch-pill"
-            aria-label={`${b.label} in ${dir.name}`}
+            aria-label={`${b.label} ${agent} session in ${dir.name}`}
             onClick={() => void launch(dir.id, b.mode)}
           >
             {b.label}
@@ -131,6 +138,11 @@ function LauncherPopover({
 }): React.JSX.Element {
   const dirs = useStore((s) => s.dirs)
   const setOpen = useStore((s) => s.setLauncherOpen)
+  const installed = useStore((s) => s.installedAgents)
+  const launchAgent = useStore((s) => pickAgent(s.launchAgent, s.installedAgents))
+  // Only installed agents are offered; until main has answered, all of them.
+  const offered = AGENTS.filter((a) => !installed || installed.includes(a.id))
+  const setLaunchAgent = useStore((s) => s.setLaunchAgent)
   const [editing, setEditing] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -151,7 +163,7 @@ function LauncherPopover({
       ref={ref}
       className="launcher"
       role="dialog"
-      aria-label="Launch Claude Code"
+      aria-label="Launch a session"
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return
         e.stopPropagation()
@@ -160,9 +172,34 @@ function LauncherPopover({
       }}
     >
       <div className="launch-heading">
-        {editing ? 'Edit directory list' : 'Launch Claude Code in...'}
+        {editing ? (
+          'Edit directory list'
+        ) : !launchAgent ? (
+          'Launch a session'
+        ) : (
+          <>
+            <span>Launch</span>
+            <select
+              className="agent-select"
+              aria-label="Agent to launch"
+              value={launchAgent}
+              onChange={(e) => {
+                if (isAgentKind(e.target.value)) setLaunchAgent(e.target.value)
+              }}
+            >
+              {offered.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+            <span>in...</span>
+          </>
+        )}
       </div>
-      {dirs.length === 0 ? (
+      {!launchAgent && !editing ? (
+        <div className="launch-empty">{NO_AGENT}</div>
+      ) : dirs.length === 0 ? (
         <NoDirs />
       ) : (
         dirs.map((d) =>

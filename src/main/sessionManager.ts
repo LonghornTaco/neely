@@ -6,8 +6,7 @@ import { sameSubagents, type SubagentInfo, type TranscriptEntry } from '@shared/
 import { conversationIdOf, type SavedSession } from '@shared/settings'
 import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
 import { initialStatus, reduceStatus, type StatusEvent, type StatusState } from '@shared/status'
-import type { AgentAdapter } from './adapters/types'
-import { SECRET_ENV, SESSION_ENV } from './adapters/claude'
+import { SECRET_ENV, SESSION_ENV, type AgentAdapter } from './adapters/types'
 import type { HookEvent } from './hookServer'
 
 export interface PtyLike {
@@ -47,7 +46,8 @@ export const GIT_POLL_MS = 15_000
 export interface SessionManagerDeps {
   ptyFactory: PtyFactory
   shell: { file: string; baseArgs: string[] }
-  adapter: AgentAdapter
+  /** The agents a session can run; the first is used when none is named. */
+  adapters: AgentAdapter[]
   secret: string
   baseEnv: Record<string, string>
   now(): number
@@ -57,7 +57,7 @@ export interface SessionManagerDeps {
   emitUpdated(info: SessionInfo): void
   emitRemoved(id: SessionId): void
   /** Reads context usage from a transcript; omitted means context is not tracked. */
-  readContext?(transcriptPath: string): Promise<ContextUsage | null>
+  readContext?(transcriptPath: string, adapter: AgentAdapter): Promise<ContextUsage | null>
   /** Lists the subagents started since `since`; omitted means subagents are not tracked. */
   listSubagents?(transcriptPath: string, since: number): Promise<SubagentInfo[]>
   /** Reads one subagent's transcript for the read-only view. */
@@ -69,6 +69,7 @@ export interface SessionManagerDeps {
 }
 
 interface Session {
+  adapter: AgentAdapter
   info: SessionInfo
   pty: PtyLike
   state: StatusState
@@ -95,20 +96,24 @@ export class SessionManager {
     mode: LaunchMode,
     cols: number,
     rows: number,
-    conversationId?: string
+    conversationId?: string,
+    agent?: string
   ): SessionInfo {
     const d = this.deps
+    const adapter = agent ? d.adapters.find((a) => a.id === agent) : d.adapters[0]
+    if (!adapter) throw new Error(`Unknown agent: ${agent}`)
     if (!d.dirExists(dir.path)) throw new Error(`Directory not found: ${dir.path}`)
     const id = randomUUID()
     const env = { ...d.baseEnv, [SESSION_ENV]: id, [SECRET_ENV]: d.secret }
     const pty = d.ptyFactory(
       d.shell.file,
-      [...d.shell.baseArgs, d.adapter.command(mode, conversationId)],
+      [...d.shell.baseArgs, adapter.command(mode, conversationId)],
       { cwd: dir.path, cols, rows, env }
     )
-    const state = initialStatus(d.now(), d.adapter.reportsStatus)
+    const state = initialStatus(d.now(), adapter.reportsStatus)
     const session: Session = {
       pty,
+      adapter,
       state,
       launchedAt: d.now(),
       subagentsReadAt: 0,
@@ -118,8 +123,8 @@ export class SessionManager {
         id,
         dirName: dir.name,
         dirPath: dir.path,
-        agentId: d.adapter.id,
-        agentLabel: d.adapter.label,
+        agentId: adapter.id,
+        agentLabel: adapter.label,
         status: state.status,
         statusSince: state.statusSince,
         ended: false
@@ -159,6 +164,7 @@ export class SessionManager {
       .map((s) => ({
         dirName: s.info.dirName,
         dirPath: s.info.dirPath,
+        agent: s.adapter.id,
         ...(s.conversationId ? { conversationId: s.conversationId } : {})
       }))
   }
@@ -254,10 +260,16 @@ export class SessionManager {
   private async refreshContext(s: Session): Promise<void> {
     const { readContext } = this.deps
     if (!readContext || !s.transcriptPath) return
-    const usage = await readContext(s.transcriptPath).catch(() => null)
+    const usage = await readContext(s.transcriptPath, s.adapter).catch(() => null)
     if (!usage || this.sessions.get(s.info.id) !== s || s.info.ended) return
     const prev = s.info.context
-    if (prev && prev.tokens === usage.tokens && prev.model === usage.model) return
+    if (
+      prev &&
+      prev.tokens === usage.tokens &&
+      prev.model === usage.model &&
+      prev.window === usage.window
+    )
+      return
     s.info = { ...s.info, context: usage }
     this.deps.emitUpdated({ ...s.info })
   }

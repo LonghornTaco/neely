@@ -7,8 +7,7 @@ import {
   type PtyLike
 } from './sessionManager'
 import { HOOK_GRACE_MS, QUIET_MS } from '@shared/status'
-import { SESSION_ENV, SECRET_ENV } from './adapters/claude'
-import type { AgentAdapter } from './adapters/types'
+import { SESSION_ENV, SECRET_ENV, type AgentAdapter } from './adapters/types'
 import type { SessionInfo } from '@shared/types'
 
 class FakePty implements PtyLike {
@@ -48,7 +47,9 @@ function setup(opts: { reportsStatus?: boolean; baseEnv?: Record<string, string>
     label: 'Claude Code',
     reportsStatus: opts.reportsStatus ?? false,
     prepare() {},
-    command: (m) => `claude-${m}`
+    command: (m) => `claude-${m}`,
+    transcriptRoots: () => [],
+    latestContext: () => null
   }
   const deps = {
     ptyFactory: vi.fn((file: string, args: string[], o: any) => {
@@ -58,7 +59,7 @@ function setup(opts: { reportsStatus?: boolean; baseEnv?: Record<string, string>
       return p
     }),
     shell: { file: 'pwsh.exe', baseArgs: ['-NoLogo', '-Command'] },
-    adapter,
+    adapters: [adapter],
     secret: 'sek',
     baseEnv: opts.baseEnv ?? { PATH: 'x' },
     now: () => t,
@@ -349,7 +350,7 @@ describe('SessionManager', () => {
         expect(x.readContext).not.toHaveBeenCalled()
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
         expect(x.readContext).toHaveBeenCalledTimes(1)
-        expect(x.readContext).toHaveBeenCalledWith('T.jsonl')
+        expect(x.readContext).toHaveBeenCalledWith('T.jsonl', expect.anything())
         expect(x.m.list()[0].context).toEqual(usage)
         expect(x.updates.at(-1)?.context).toEqual(usage)
       } finally {
@@ -531,13 +532,18 @@ describe('SessionManager', () => {
       const a = x.m.launch(dir, 'new', 80, 24)
       x.m.launch({ ...dir, name: 'Other', path: 'C:\\other' }, 'new', 80, 24)
       expect(x.saves.at(-1)).toEqual([
-        { dirName: dir.name, dirPath: dir.path },
-        { dirName: 'Other', dirPath: 'C:\\other' }
+        { dirName: dir.name, dirPath: dir.path, agent: 'claude' },
+        { dirName: 'Other', dirPath: 'C:\\other', agent: 'claude' }
       ])
       const n = x.saves.length
       x.m.handleHook({ sessionId: a.id, name: 'SessionStart', transcriptPath: transcript })
       expect(x.saves).toHaveLength(n + 1)
-      expect(x.m.saved()[0]).toEqual({ dirName: dir.name, dirPath: dir.path, conversationId: conv })
+      expect(x.m.saved()[0]).toEqual({
+        dirName: dir.name,
+        dirPath: dir.path,
+        agent: 'claude',
+        conversationId: conv
+      })
       x.m.handleHook({ sessionId: a.id, name: 'Stop', transcriptPath: transcript })
       expect(x.saves).toHaveLength(n + 1)
     })
@@ -566,7 +572,7 @@ describe('SessionManager', () => {
       const x = withSaved()
       x.m.launch({ name: 'Alpha', path: 'C:\\alpha' }, 'resume', 80, 24, conv)
       expect(x.saves.at(-1)).toEqual([
-        { dirName: 'Alpha', dirPath: 'C:\\alpha', conversationId: conv }
+        { dirName: 'Alpha', dirPath: 'C:\\alpha', agent: 'claude', conversationId: conv }
       ])
     })
 
@@ -647,6 +653,60 @@ describe('SessionManager', () => {
       m.reorder([c, 'unknown', a])
       expect(m.list().map((s) => s.id)).toEqual([c, a, b])
       expect(saved.at(-1)).toEqual(['c', 'a', 'b'])
+    })
+  })
+
+  describe('agents', () => {
+    const codex: AgentAdapter = {
+      id: 'codex',
+      label: 'Codex',
+      reportsStatus: true,
+      prepare() {},
+      command: (m, conversationId) => `codex-${conversationId ?? m}`,
+      transcriptRoots: () => [],
+      latestContext: () => null
+    }
+
+    it('launches the named agent, the first one by default, and saves which it was', () => {
+      const x = setup()
+      const m = new SessionManager({ ...x.deps, adapters: [...x.deps.adapters, codex] })
+      const first = m.launch(dir, 'new', 80, 24)
+      const second = m.launch(dir, 'new', 80, 24, undefined, 'codex')
+      expect(first).toMatchObject({ agentId: 'claude', agentLabel: 'Claude Code' })
+      expect(second).toMatchObject({ agentId: 'codex', agentLabel: 'Codex' })
+      expect(x.calls.map((c) => c.args.at(-1))).toEqual(['claude-new', 'codex-new'])
+      expect(m.saved().map((s) => s.agent)).toEqual(['claude', 'codex'])
+    })
+
+    it('refuses an agent it does not know', () => {
+      const x = setup()
+      const m = new SessionManager(x.deps)
+      expect(() => m.launch(dir, 'new', 80, 24, undefined, 'other')).toThrow(/Unknown agent/)
+      expect(x.calls).toHaveLength(0)
+    })
+
+    it("reads context with the session's own agent", async () => {
+      vi.useFakeTimers()
+      try {
+        const x = setup()
+        const readContext = vi.fn(async (_p: string, _a: AgentAdapter) => ({
+          tokens: 5,
+          model: '',
+          window: 100
+        }))
+        const m = new SessionManager({
+          ...x.deps,
+          adapters: [...x.deps.adapters, codex],
+          readContext
+        })
+        const { id } = m.launch(dir, 'new', 80, 24, undefined, 'codex')
+        m.handleHook({ sessionId: id, name: 'Stop', transcriptPath: 'C:\\t\\rollout.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(readContext).toHaveBeenCalledWith('C:\\t\\rollout.jsonl', codex)
+        expect(m.list()[0].context).toEqual({ tokens: 5, model: '', window: 100 })
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 })

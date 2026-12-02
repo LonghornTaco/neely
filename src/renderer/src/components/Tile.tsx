@@ -5,6 +5,7 @@ import { coverScale, innerSize, screenPad, type Placement } from '../geometry'
 import { terminals } from '../terminal/registry'
 import { ringFor, statusLook } from '../theme'
 import { useStore } from '../store'
+import { AgentIcon } from './AgentIcon'
 import { CloseButton } from './CloseButton'
 import { ContextMeter } from './ContextMeter'
 import { GitLine } from './GitLine'
@@ -173,7 +174,6 @@ export function Tile({
         >
           <div className="tile-row">
             <span className="tile-name">{info.dirName}</span>
-            {!isStrip && <span className="tile-agent">{info.agentLabel}</span>}
           </div>
           {role === 'tile' && <GitLine git={info.git} />}
           <div className="tile-row tile-status">
@@ -192,7 +192,7 @@ export function Tile({
         <button
           type="button"
           className="tile-hit"
-          aria-label={`${info.dirName}, ${look.label}${kids.length > 0 ? `, ${kids.length} ${kids.length === 1 ? 'subagent' : 'subagents'}` : ''}`}
+          aria-label={`${info.dirName}, ${info.agentLabel}, ${look.label}${kids.length > 0 ? `, ${kids.length} ${kids.length === 1 ? 'subagent' : 'subagents'}` : ''}`}
           title="Click to open, drag to reorder"
           onClick={() => dispatchLayout({ type: 'pick', id })}
           onPointerDown={(e) => onGrab(id, e)}
@@ -202,6 +202,11 @@ export function Tile({
             onNudge(id, e.key === 'ArrowLeft' ? -1 : 1)
           }}
         />
+      )}
+      {!isPane && (
+        <span className="tile-agent" title={info.agentLabel}>
+          <AgentIcon agentId={info.agentId} size={isStrip ? 12 : 16} />
+        </span>
       )}
       {!isPane && <CloseButton info={info} className="close-button tile-close" />}
       {role === 'tile' && kids.length > 0 && (

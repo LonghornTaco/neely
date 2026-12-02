@@ -3,6 +3,8 @@ export interface ContextUsage {
   /** Input-side tokens of the latest main-thread reply: fresh, cache-written and cache-read. */
   tokens: number
   model: string
+  /** The window size, when the transcript records it; otherwise it is estimated from the model. */
+  window?: number
 }
 
 const SMALL_WINDOW = 200_000
@@ -20,9 +22,14 @@ export function contextWindowFor(model: string, tokens: number): number {
   return SMALL_WINDOW
 }
 
-/** Estimated share of the window in use, 0 to 100, rounded to a whole percent. */
+/** The window a usage is measured against: the recorded one, or the best guess. */
+export function contextWindow(u: ContextUsage): number {
+  return u.window ?? contextWindowFor(u.model, u.tokens)
+}
+
+/** Share of the window in use, 0 to 100, rounded to a whole percent. */
 export function contextPercent(u: ContextUsage): number {
-  const pct = (u.tokens / contextWindowFor(u.model, u.tokens)) * 100
+  const pct = (u.tokens / contextWindow(u)) * 100
   return Math.max(0, Math.min(100, Math.round(pct)))
 }
 
@@ -63,6 +70,34 @@ export function latestContext(lines: string[]): ContextUsage | null {
       num(u.input_tokens) + num(u.cache_creation_input_tokens) + num(u.cache_read_input_tokens)
     if (tokens === 0) continue
     return { tokens, model: typeof m.model === 'string' ? m.model : '' }
+  }
+  return null
+}
+
+/**
+ * The same for a Codex transcript: the latest `token_count` event carries the input tokens of
+ * the last request and the size of the model's context window.
+ */
+export function latestCodexContext(lines: string[]): ContextUsage | null {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]
+    if (!line.includes('"token_count"')) continue
+    let entry: unknown
+    try {
+      entry = JSON.parse(line)
+    } catch {
+      continue
+    }
+    const payload = (entry as { payload?: { type?: unknown; info?: unknown } } | null)?.payload
+    if (payload?.type !== 'token_count') continue
+    const info = payload.info as
+      | { last_token_usage?: { input_tokens?: unknown }; model_context_window?: unknown }
+      | null
+      | undefined
+    const tokens = num(info?.last_token_usage?.input_tokens)
+    if (tokens === 0) continue
+    const window = num(info?.model_context_window)
+    return { tokens, model: '', ...(window > 0 ? { window } : {}) }
   }
   return null
 }

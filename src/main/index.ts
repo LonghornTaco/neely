@@ -1,6 +1,5 @@
 import { app, shell, BrowserWindow, dialog, Menu, Notification, Tray } from 'electron'
 import { homedir } from 'node:os'
-import { sep } from 'node:path'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import { join } from 'path'
@@ -11,6 +10,8 @@ import { overallStatus } from '@shared/statusColors'
 import type { Status } from '@shared/types'
 import { statusIcon } from './appIcons'
 import { createClaudeAdapter } from './adapters/claude'
+import { createCodexAdapter } from './adapters/codex'
+import { createPlainAdapters } from './adapters/plain'
 import { confirmBusy, registerConfirmReplies } from './dialogs'
 import { loadSettings, saveSavedSessions } from './config'
 import { readGitInfo } from './git'
@@ -225,17 +226,15 @@ function createWindow(): BrowserWindow {
 
 async function startBackend(): Promise<void> {
   const secret = randomBytes(32).toString('hex')
-  const adapter = createClaudeAdapter()
+  const adapters = [createClaudeAdapter(), createCodexAdapter(), ...createPlainAdapters()]
   const server = await startHookServer({ secret, onEvent: (e) => manager?.handleHook(e) })
   hookServer = server
   const dataDir = app.getPath('userData')
   fs.mkdirSync(dataDir, { recursive: true })
-  adapter.prepare({ dataDir, port: server.port })
+  for (const adapter of adapters) adapter.prepare({ dataDir, port: server.port })
 
-  // Transcripts are only read from Claude's own data folders.
-  const transcriptRoots = [homedir() + sep + '.claude', process.env.CLAUDE_CONFIG_DIR].filter(
-    (r): r is string => !!r
-  )
+  // Transcripts are only read from the agents' own data folders.
+  const transcriptRoots = adapters.flatMap((a) => a.transcriptRoots(homedir(), process.env))
   const transcriptAllowed = (p: string): boolean => isAllowedTranscriptPath(p, transcriptRoots)
   const notifier = new Notifier({
     now: () => Date.now(),
@@ -246,7 +245,7 @@ async function startBackend(): Promise<void> {
   manager = new SessionManager({
     ptyFactory: createPtyFactory(),
     shell: resolveShell((exe) => existsOnPath(exe, process.env.PATH)),
-    adapter,
+    adapters,
     secret,
     baseEnv: sessionBaseEnv(process.env),
     now: () => Date.now(),
@@ -263,7 +262,8 @@ async function startBackend(): Promise<void> {
       notifier.remove(id)
       refreshTray()
     },
-    readContext: (p) => (transcriptAllowed(p) ? readLatestContext(p) : Promise.resolve(null)),
+    readContext: (p, adapter) =>
+      transcriptAllowed(p) ? readLatestContext(p, adapter.latestContext) : Promise.resolve(null),
     listSubagents: (p, since) =>
       transcriptAllowed(p) ? listSubagents(p, since) : Promise.resolve([]),
     readSubagentTranscript: (p, agentId) =>

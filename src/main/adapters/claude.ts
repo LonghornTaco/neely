@@ -1,13 +1,10 @@
 import fs from 'fs'
 import path from 'path'
+import { agentLabel } from '@shared/agents'
+import { latestContext } from '@shared/context'
 import type { LaunchMode } from '@shared/types'
 import { psQuote } from '@shared/quoting'
-import type { AgentAdapter } from './types'
-
-export const SESSION_ENV = 'AGENT_MANAGER_SESSION'
-export const SECRET_ENV = 'AGENT_MANAGER_SECRET'
-export const SESSION_HEADER = 'X-AM-Session'
-export const SECRET_HEADER = 'X-AM-Secret'
+import { SECRET_ENV, SECRET_HEADER, SESSION_ENV, SESSION_HEADER, type AgentAdapter } from './types'
 
 const SETTINGS_FILE = 'claude-hooks.json'
 const PLAIN_EVENTS = [
@@ -88,7 +85,7 @@ export function createClaudeAdapter(): AgentAdapter {
   let settingsPath: string | null = null
   return {
     id: 'claude',
-    label: 'Claude Code',
+    label: agentLabel('claude'),
     reportsStatus: true,
     prepare({ dataDir, port }) {
       fs.mkdirSync(dataDir, { recursive: true })
@@ -103,6 +100,9 @@ export function createClaudeAdapter(): AgentAdapter {
       if (mode === 'continue') return `${base} --continue`
       if (mode === 'resume') return `${base} --resume`
       return base
-    }
+    },
+    transcriptRoots: (home, env) =>
+      [path.join(home, '.claude'), env.CLAUDE_CONFIG_DIR].filter((r): r is string => !!r),
+    latestContext
   }
 }

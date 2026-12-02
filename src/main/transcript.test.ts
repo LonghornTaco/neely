@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { latestContext } from '@shared/context'
 import { isAllowedTranscriptPath, readLatestContext } from './transcript'
 
 const reply = (tokens: number, extra: object = {}): string =>
@@ -40,7 +41,7 @@ describe('readLatestContext', () => {
   it('returns the latest reply usage from a small file', async () => {
     const file = path.join(dir, 'a.jsonl')
     fs.writeFileSync(file, [reply(100), reply(2500), ''].join('\n'))
-    await expect(readLatestContext(file)).resolves.toEqual({
+    await expect(readLatestContext(file, latestContext)).resolves.toEqual({
       tokens: 2500,
       model: 'claude-fable-5-2'
     })
@@ -50,13 +51,15 @@ describe('readLatestContext', () => {
     const file = path.join(dir, 'b.jsonl')
     const filler = JSON.stringify({ type: 'api-request-blob', data: 'x'.repeat(700 * 1024) })
     fs.writeFileSync(file, [reply(4242), filler, ''].join('\n'))
-    await expect(readLatestContext(file)).resolves.toMatchObject({ tokens: 4242 })
+    await expect(readLatestContext(file, latestContext)).resolves.toMatchObject({ tokens: 4242 })
   })
 
   it('returns null for a missing file or a file with no reply', async () => {
-    await expect(readLatestContext(path.join(dir, 'missing.jsonl'))).resolves.toBeNull()
+    await expect(
+      readLatestContext(path.join(dir, 'missing.jsonl'), latestContext)
+    ).resolves.toBeNull()
     const file = path.join(dir, 'c.jsonl')
     fs.writeFileSync(file, JSON.stringify({ type: 'user' }) + '\n')
-    await expect(readLatestContext(file)).resolves.toBeNull()
+    await expect(readLatestContext(file, latestContext)).resolves.toBeNull()
   })
 })

@@ -62,7 +62,7 @@ describe('hooks', () => {
     expect(s.toolDepth).toBe(1);
     expect(run(s, hook(name, 4), hook(name, 5)).toolDepth).toBe(0);
   });
-  it.each(['PermissionRequest', 'StopFailure'])('%s -> waiting', (name) => {
+  it.each(['PermissionRequest', 'StopFailure', 'Interrupt'])('%s -> waiting', (name) => {
     expect(run(base(), hook('UserPromptSubmit', 1), hook(name, 2)).status).toBe('waiting');
   });
   it.each(['permission_prompt', 'elicitation_dialog', 'agent_needs_input'])(

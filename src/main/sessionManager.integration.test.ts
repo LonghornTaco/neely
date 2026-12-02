@@ -15,11 +15,13 @@ function pidAlive(pid: number): boolean {
 }
 
 const adapter: AgentAdapter = {
-  id: 'fake',
+  id: 'claude',
   label: 'Fake',
   reportsStatus: false,
   prepare: () => {},
-  command: () => 'Write-Output am-ok'
+  command: () => 'Write-Output am-ok',
+  transcriptRoots: () => [],
+  latestContext: () => null
 }
 
 describe.skipIf(process.platform !== 'win32')('SessionManager with real node-pty', () => {
@@ -35,7 +37,7 @@ describe.skipIf(process.platform !== 'win32')('SessionManager with real node-pty
         return p
       },
       shell: resolveShell((exe) => existsOnPath(exe, process.env.PATH)),
-      adapter,
+      adapters: [adapter],
       secret: 's',
       baseEnv: definedEnv(process.env),
       now: () => Date.now(),

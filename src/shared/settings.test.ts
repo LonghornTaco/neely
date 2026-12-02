@@ -38,6 +38,12 @@ describe('conversation ids', () => {
     expect(conversationIdOf(`C:\\p\\${id}.txt`)).toBeUndefined()
     expect(conversationIdOf('C:\\p\\notes.jsonl')).toBeUndefined()
   })
+
+  it('reads the id at the end of a Codex rollout file name', () => {
+    const rollout = `C:\\Users\\x\\.codex\\sessions\\2026\\12\\01\\rollout-2026-12-01T21-23-02-${id}.jsonl`
+    expect(conversationIdOf(rollout)).toBe(id)
+    expect(conversationIdOf(`C:\\p\\other-${id}.jsonl`)).toBeUndefined()
+  })
 })
 
 describe('normalizeSavedSessions', () => {
@@ -45,13 +51,15 @@ describe('normalizeSavedSessions', () => {
     expect(
       normalizeSavedSessions([
         { dirName: 'A', dirPath: 'C:\\a', conversationId: id, extra: 1 },
-        { dirName: 'B', dirPath: 'C:\\b', conversationId: 'nope' },
+        { dirName: 'B', dirPath: 'C:\\b', conversationId: 'nope', agent: 'codex' },
+        { dirName: 'D', dirPath: 'C:\\d', agent: 'other' },
         { dirName: '', dirPath: 'C:\\c' },
         null
       ])
     ).toEqual([
       { dirName: 'A', dirPath: 'C:\\a', conversationId: id },
-      { dirName: 'B', dirPath: 'C:\\b' }
+      { dirName: 'B', dirPath: 'C:\\b', agent: 'codex' },
+      { dirName: 'D', dirPath: 'C:\\d' }
     ])
     expect(normalizeSavedSessions('x')).toEqual([])
   })

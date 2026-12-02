@@ -1,6 +1,7 @@
 import { BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { IPC, type DirEntry, type RestoreResult, type SessionInfo } from '@shared/types'
 import { normalizeSettings } from '@shared/settings'
+import { isAgentKind } from '@shared/agents'
 import {
   loadDirs,
   loadSavedSessions,
@@ -9,6 +10,7 @@ import {
   saveSavedSessions,
   saveSettings
 } from './config'
+import { installedAgents } from './installed'
 import type { SessionManager } from './sessionManager'
 import { isNonEmptyString } from '@shared/validate'
 import { isAgentId } from '@shared/subagents'
@@ -58,6 +60,8 @@ export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
 
   ipcMain.handle(IPC.getSettings, () => loadSettings(configDir))
 
+  ipcMain.handle(IPC.installedAgents, () => installedAgents(process.env.PATH))
+
   ipcMain.handle(IPC.saveSettings, (_e, settings: unknown) => {
     const next = normalizeSettings(settings)
     saveSettings(configDir, next)
@@ -83,7 +87,14 @@ export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
         try {
           const mode = s.conversationId ? 'resume' : 'new'
           result.sessions.push(
-            manager.launch({ name: s.dirName, path: s.dirPath }, mode, cols, rows, s.conversationId)
+            manager.launch(
+              { name: s.dirName, path: s.dirPath },
+              mode,
+              cols,
+              rows,
+              s.conversationId,
+              s.agent
+            )
           )
         } catch {
           result.skipped.push(s.dirPath)
@@ -100,18 +111,26 @@ export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
 
   ipcMain.handle(
     IPC.launch,
-    (_e, dirId: unknown, mode: unknown, cols: unknown, rows: unknown): LaunchResult => {
+    (
+      _e,
+      dirId: unknown,
+      mode: unknown,
+      cols: unknown,
+      rows: unknown,
+      agent: unknown
+    ): LaunchResult => {
       if (
         !isNonEmptyString(dirId) ||
         !isLaunchMode(mode) ||
         !isTerminalDim(cols) ||
-        !isTerminalDim(rows)
+        !isTerminalDim(rows) ||
+        !isAgentKind(agent)
       )
         return { ok: false, error: 'Invalid launch request' }
       try {
         const dir: DirEntry | undefined = loadDirs(configDir).find((d) => d.id === dirId)
         if (!dir) return { ok: false, error: `Unknown directory: ${dirId}` }
-        return { ok: true, session: manager.launch(dir, mode, cols, rows) }
+        return { ok: true, session: manager.launch(dir, mode, cols, rows, undefined, agent) }
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }
       }

@@ -1,4 +1,4 @@
-import { contextPercent, contextWindowFor, formatTokens, type ContextUsage } from '@shared/context'
+import { contextPercent, contextWindow, formatTokens, type ContextUsage } from '@shared/context'
 
 /** Share of the context window at which the meter turns amber, then red. */
 const WARN_PCT = 75
@@ -18,9 +18,12 @@ export function ContextMeter({
   if (!usage) return null
   const pct = contextPercent(usage)
   const tokens = formatTokens(usage.tokens)
-  const window = formatTokens(contextWindowFor(usage.model, usage.tokens))
+  const window = formatTokens(contextWindow(usage))
   const level = pct >= CRITICAL_PCT ? 'critical' : pct >= WARN_PCT ? 'warn' : 'ok'
-  const description = `Context: about ${pct}% used (${tokens} of an estimated ${window} tokens)`
+  // Without a recorded window size the percentage is an estimate.
+  const description = usage.window
+    ? `Context: ${pct}% used (${tokens} of ${window} tokens)`
+    : `Context: about ${pct}% used (${tokens} of an estimated ${window} tokens)`
   return (
     <span className={`ctx ctx-${level}`} title={description} aria-label={description}>
       {!compact && (

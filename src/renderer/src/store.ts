@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { initialLayout, reduceLayout, type Layout, type LayoutAction } from '@shared/layout'
+import { AGENTS, DEFAULT_AGENT, isAgentKind, pickAgent, type AgentKind } from '@shared/agents'
 import { moveTo } from '@shared/order'
 import type { ConfirmRequest, DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings'
@@ -17,6 +18,10 @@ interface Store {
   /** false until the directory list has been read once; saving is refused until then */
   dirsLoaded: boolean
   launcherOpen: boolean
+  /** The agent the launcher starts; remembered between runs. */
+  launchAgent: AgentKind
+  /** The agents found on PATH; null until main has answered. */
+  installedAgents: AgentKind[] | null
   settings: Settings
   settingsOpen: boolean
   error: string | null
@@ -45,6 +50,7 @@ interface Store {
   /** Show a subagent's transcript; picking the one already shown (or null) closes it. */
   pickChild(parent: SessionId, child: string | null): void
   setLauncherOpen(open: boolean): void
+  setLaunchAgent(agent: AgentKind): void
   setSettingsOpen(open: boolean): void
   /** Change settings and persist them; on failure show the error and keep the old values. */
   updateSettings(patch: Partial<Settings>): void
@@ -66,6 +72,18 @@ interface Store {
   fitPane(id: SessionId, width: number, height: number): void
 }
 
+const LAUNCH_AGENT_KEY = 'launchAgent'
+
+/** The agent picked last time; storage can be unavailable, so this never throws. */
+function storedLaunchAgent(): AgentKind {
+  try {
+    const v = localStorage.getItem(LAUNCH_AGENT_KEY)
+    return isAgentKind(v) ? v : DEFAULT_AGENT
+  } catch {
+    return DEFAULT_AGENT
+  }
+}
+
 function initialArea(): Area {
   return { w: window.innerWidth, h: Math.max(1, window.innerHeight - TITLE_BAR_H - TOOLBAR_H) }
 }
@@ -77,6 +95,8 @@ export const useStore = create<Store>()((set, get) => ({
   dirs: [],
   dirsLoaded: false,
   launcherOpen: false,
+  launchAgent: storedLaunchAgent(),
+  installedAgents: null,
   settings: DEFAULT_SETTINGS,
   settingsOpen: false,
   error: null,
@@ -127,6 +147,15 @@ export const useStore = create<Store>()((set, get) => ({
 
   commitOrder: () => window.am.setOrder(get().order),
 
+  setLaunchAgent: (agent) => {
+    set({ launchAgent: agent })
+    try {
+      localStorage.setItem(LAUNCH_AGENT_KEY, agent)
+    } catch {
+      // not remembered; the choice still holds for this run
+    }
+  },
+
   toggleFamily: (parent) =>
     set((s) => ({ family: s.family?.parent === parent ? null : { parent, child: null } })),
 
@@ -140,6 +169,7 @@ export const useStore = create<Store>()((set, get) => ({
 
   setLauncherOpen: (open) => {
     set({ launcherOpen: open })
+    if (open) refreshInstalledAgents()
     // the list could not be read earlier: try again when the user opens the launcher
     if (open && !get().dirsLoaded) void get().loadDirs()
   },
@@ -201,10 +231,15 @@ export const useStore = create<Store>()((set, get) => ({
 
   // a second click while a launch is still pending is ignored, so one click makes one session
   launch: singleFlight(async (dirId, mode) => {
+    const agent = pickAgent(get().launchAgent, get().installedAgents)
+    if (!agent) {
+      set({ error: NO_AGENT, launcherOpen: false })
+      return
+    }
     const { cols, rows } = colsRowsFor(paneInnerSize('full', get().area))
     let result: Awaited<ReturnType<typeof window.am.launch>>
     try {
-      result = await window.am.launch(dirId, mode, cols, rows)
+      result = await window.am.launch(dirId, mode, cols, rows, agent)
     } catch (e) {
       result = { ok: false, error: String(e) }
     }
@@ -230,7 +265,19 @@ export const useStore = create<Store>()((set, get) => ({
 }))
 
 /** Wire the store to the preload API and load the initial state. Returns an unsubscribe. */
+/** Shown when no agent's program is on PATH. PATH is read when the app starts. */
+export const NO_AGENT = `No agent found on PATH. Install one of ${AGENTS.map((a) => a.label).join(', ')}, then restart the app.`
+
+/** Asks main which agents are installed (again each time the launcher opens). */
+function refreshInstalledAgents(): void {
+  void window.am.installedAgents().then(
+    (installedAgents) => useStore.setState({ installedAgents }),
+    () => undefined
+  )
+}
+
 export function initStore(): () => void {
+  refreshInstalledAgents()
   const { addSession, removeSession, askConfirm } = useStore.getState()
   const offUpdated = window.am.onUpdated((info) => addSession(info))
   const offRemoved = window.am.onRemoved((id) => removeSession(id))

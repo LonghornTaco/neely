@@ -2,7 +2,8 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { SECRET_HEADER, SESSION_HEADER, buildHookSettings, createClaudeAdapter } from './claude'
+import { buildHookSettings, createClaudeAdapter } from './claude'
+import { SECRET_HEADER, SESSION_HEADER } from './types'
 
 type Handler = {
   type: string

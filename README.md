@@ -127,12 +127,56 @@ The grid and the strip share one order. It is sent to the main process when the 
 go, so it is also the order in `sessions.json` and the order sessions are reopened in. See
 `src/renderer/src/components/useTileDrag.ts` and `src/shared/order.ts`.
 
-## Reordering tiles
+## Codex
 
-Drag a grid tile or a strip tile to a new place; the others make room. A plain click still opens
-the tile: a press only becomes a drag after the pointer moves 5 px. With a tile focused,
-Alt+Left and Alt+Right move it one place. Grid and strip share one order, and it is the order
-sessions are saved and reopened in. See `src/renderer/src/components/useTileDrag.ts`.
+The launcher's heading has a dropdown to pick the agent, Claude Code or Codex; the choice is
+remembered. A Codex
+session is the `codex` CLI in a hosted terminal, exactly like a Claude Code one, and its tile
+says which agent it runs. Needs Codex CLI 0.173 or later on `PATH`.
+
+- Status comes from Codex's own hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`,
+  `PostToolUse`, `PermissionRequest`, `Stop`, `Interrupt`, `SessionEnd`), sent to the same hook
+  server. `Interrupt` (Escape during a turn) shows Needs input.
+- The hooks are given on the command line (`codex -c hooks.<Event>=...`), so they apply to that
+  session only and are added to your own hooks. Nothing in `~/.codex` is edited.
+- Codex only runs hooks it has been told to trust, and hooks given on the command line cannot be
+  trusted ahead of time, so sessions are started with `--dangerously-bypass-hook-trust`. In a
+  session started by the app, every enabled hook therefore runs without Codex's review step:
+  yours in `~/.codex/hooks.json` and those of projects you marked as trusted. Sessions you start
+  yourself in a terminal are not affected.
+- Context usage is read from the session's rollout file under `~/.codex/sessions`, which records
+  the model's real window size, so the percentage is not an estimate.
+- "Continue last" runs `codex resume --last`, "Resume..." opens Codex's own picker, and session
+  restore reopens a Codex session with `codex resume <id>`.
+- Not for Codex: subagent tiles. The approval prompt and Escape hooks have not been exercised
+  yet; if one does not arrive, the quiet rule below still turns the tile to Needs input.
+
+The adapter is `src/main/adapters/codex.ts`; what an agent has to provide is in
+`src/main/adapters/types.ts`.
+
+## Copilot, Cursor, Grok and Hermes
+
+The launcher's dropdown lists only the agents whose program is found on `PATH` (`claude`,
+`codex`, `copilot`, `cursor-agent`, `grok`, `hermes`, as an `.exe` or a `.cmd`/`.ps1` shim).
+`PATH` is read when the app starts, so restart the app from a new terminal after installing one.
+With none installed the launcher says so.
+
+Copilot (GitHub Copilot CLI), Cursor (Cursor CLI), Grok (xAI Grok Build) and Hermes (Nous
+Research Hermes Agent) are only started, with nothing attached:
+
+- Status comes from terminal output alone: output flowing is Working, quiet for 4 s is Needs
+  input. There is no Finished, no context meter and no subagent tiles.
+- "Continue last" runs the tool with `--continue`. "Resume..." (`--resume`, a picker) is offered
+  for Copilot and Cursor; Grok and Hermes pick a past session from inside the tool.
+- Cursor is started as `cursor-agent`: its other name, `agent`, is also the name of a program
+  Grok installs.
+- Session restore reopens them as new sessions: without hooks the app does not learn which
+  conversation a session holds.
+- The flags were checked against each tool's `--help`; no session of these four has been run in
+  the app yet. They are in `src/main/adapters/plain.ts`.
+
+Copilot, Grok and Hermes have hook systems of their own (configured in files, not per launch), so hook-based
+status is possible later.
 
 ## App icon
 
@@ -254,5 +298,5 @@ files are only read. See `src/shared/subagents.ts` and `src/main/subagents.ts`.
   columns at the right edge.
 - Quitting the app ends every session (history stays on disk; reopen from the launcher and use
   `/resume`). They are reopened on the next start only if "Reopen sessions on start" is on.
-- Only Claude Code is supported; only full and left/right split layouts exist.
+- Only full and left/right split layouts exist.
 - Windows only.

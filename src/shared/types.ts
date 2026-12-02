@@ -47,6 +47,7 @@ export const IPC = {
   restore: 'session:restore',
   reveal: 'session:reveal',
   getSettings: 'settings:get',
+  installedAgents: 'agents:installed',
   saveSettings: 'settings:save',
   confirmAsk: 'ui:confirm',
   confirmReply: 'ui:confirm-reply'

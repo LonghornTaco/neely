@@ -1,3 +1,5 @@
+import { isAgentKind, type AgentKind } from './agents'
+
 /** User options, edited in the settings dialog and stored in config.json. */
 export interface Settings {
   /** Reopen the sessions that were open when the app last closed, resuming their conversations. */
@@ -35,22 +37,29 @@ export function normalizeSettings(v: unknown): Settings {
 export interface SavedSession {
   dirName: string
   dirPath: string
-  /** Claude Code's id for the conversation; absent until the session has reported one. */
+  /** The agent's id for the conversation; absent until the session has reported one. */
   conversationId?: string
+  /** Which agent the session runs; absent in lists saved before there was a choice (Claude Code). */
+  agent?: AgentKind
 }
 
 const CONVERSATION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
-/** Conversation ids go on a command line, so only the UUID form Claude Code uses is accepted. */
+/** Conversation ids go on a command line, so only the UUID form the agents use is accepted. */
 export function isConversationId(v: unknown): v is string {
   return typeof v === 'string' && CONVERSATION_ID.test(v)
 }
 
-/** "...\<id>.jsonl" -> "<id>", when the transcript is named after a conversation id. */
+/**
+ * The conversation id a transcript is named after: "<id>.jsonl" (Claude Code) or
+ * "rollout-<time>-<id>.jsonl" (Codex).
+ */
 export function conversationIdOf(transcriptPath: string): string | undefined {
   const name = transcriptPath.split(/[\\/]/).pop() ?? ''
-  const id = name.replace(/\.jsonl$/i, '')
-  return id !== name && isConversationId(id) ? id : undefined
+  if (!/\.jsonl$/i.test(name)) return undefined
+  const base = name.replace(/\.jsonl$/i, '')
+  const id = base.startsWith('rollout-') ? base.slice(-36) : base
+  return isConversationId(id) ? id : undefined
 }
 
 /** Keeps the well-formed entries of a saved list; anything else is dropped. */
@@ -65,7 +74,8 @@ export function normalizeSavedSessions(v: unknown): SavedSession[] {
     out.push({
       dirName: o.dirName,
       dirPath: o.dirPath,
-      ...(isConversationId(o.conversationId) ? { conversationId: o.conversationId } : {})
+      ...(isConversationId(o.conversationId) ? { conversationId: o.conversationId } : {}),
+      ...(isAgentKind(o.agent) ? { agent: o.agent } : {})
     })
   }
   return out

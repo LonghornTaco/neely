@@ -1,3 +1,4 @@
+import type { AgentKind } from '@shared/agents'
 import type { Settings } from '@shared/settings'
 import type { TranscriptEntry } from '@shared/subagents'
 import type {
@@ -18,7 +19,8 @@ export interface AmApi {
     dirId: string,
     mode: LaunchMode,
     cols: number,
-    rows: number
+    rows: number,
+    agent: AgentKind
   ): Promise<{ ok: true; session: SessionInfo } | { ok: false; error: string }>
   write(id: SessionId, data: string): void
   resize(id: SessionId, cols: number, rows: number): void
@@ -40,6 +42,8 @@ export interface AmApi {
    */
   restoreSessions(cols: number, rows: number): Promise<RestoreResult>
   getSettings(): Promise<Settings>
+  /** The agents whose program is on PATH. */
+  installedAgents(): Promise<AgentKind[]>
   /** Saves the settings and resolves with what was stored. */
   saveSettings(settings: Settings): Promise<Settings>
   onData(cb: (id: SessionId, data: string) => void): () => void
