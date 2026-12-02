@@ -4,7 +4,7 @@ import { execFileSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import { join } from 'path'
-import { electronApp, is } from '@electron-toolkit/utils'
+import { is } from '@electron-toolkit/utils'
 import { APP_NAME } from '@shared/appName'
 import { IPC } from '@shared/types'
 import { overallStatus } from '@shared/statusColors'
@@ -29,6 +29,7 @@ import { isDevToolsToggle } from './shortcuts'
 import { settleWithin, SHUTDOWN_TIMEOUT_MS } from './shutdown'
 import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
+import { registerToastIdentity } from './toastIdentity'
 import { hidesOnClose, trayTooltip } from './trayState'
 
 /** Windows app id: notifications and taskbar grouping go by it. */
@@ -317,7 +318,10 @@ app.on('second-instance', () => void showWindow())
 
 app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return
-  electronApp.setAppUserModelId(APP_ID)
+  // Not electronApp.setAppUserModelId: from source it uses the path of electron.exe as the id,
+  // and notifications are then titled "Electron".
+  app.setAppUserModelId(APP_ID)
+  registerToastIdentity(APP_ID, APP_NAME, app.getPath('userData'))
   // The default menu binds Ctrl+R (reload), Ctrl+W (close) and zoom keys; the terminal needs them.
   Menu.setApplicationMenu(null)
 

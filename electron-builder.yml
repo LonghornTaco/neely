@@ -15,7 +15,7 @@ win:
   executableName: agent-manager
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
-  shortcutName: ${productName}
+  shortcutName: neely
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 npmRebuild: false
