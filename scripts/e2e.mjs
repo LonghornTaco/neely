@@ -181,6 +181,7 @@ fs.writeFileSync(
   JSON.stringify(
     {
       version: 1,
+      settings: { closeToTray: false },
       directories: [
         { id: 'alpha', name: 'alpha', path: dirs.alpha },
         { id: 'beta', name: 'beta', path: dirs.beta }

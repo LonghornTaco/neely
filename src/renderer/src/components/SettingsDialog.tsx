@@ -10,6 +10,11 @@ const SWITCHES: { key: keyof Settings; name: string; help: string }[] = [
     help: 'Reopens the sessions that were open when the app last closed, each resuming its conversation. Sessions you closed yourself are not brought back.'
   },
   {
+    key: 'closeToTray',
+    name: 'Keep running in the tray',
+    help: 'Closing the window hides it while sessions are open: they keep running, and the tray icon brings the window back. Quit from the tray icon ends them.'
+  },
+  {
     key: 'notifyNeedsInput',
     name: 'Notify when a session needs input',
     help: 'Shows a Windows notification when a session starts waiting for you and this window is not in front. Clicking it opens that session.'

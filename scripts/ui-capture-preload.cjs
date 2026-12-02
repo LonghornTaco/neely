@@ -62,7 +62,23 @@ const SESSIONS = [
     { tokens: 96000, model: 'claude-opus-5-5' },
     undefined
   ][i],
-  subagents: SUBAGENTS[i]
+  subagents: SUBAGENTS[i],
+  git: [
+    { branch: 'feat/order-index', detached: false, changes: 3, ahead: 2, behind: 0 },
+    {
+      branch: 'fix/cart-drawer-keyboard-accessibility',
+      detached: false,
+      changes: 7,
+      ahead: 1,
+      behind: 4
+    },
+    { branch: 'main', detached: false, changes: 0, ahead: 0, behind: 0 },
+    { branch: 'docs/install-v3', detached: false, changes: 0, ahead: 3, behind: 0 },
+    { branch: 'feat/profile-client', detached: false, changes: 12, ahead: 0, behind: 0 },
+    { branch: 'main', detached: false, changes: 1, ahead: 0, behind: 2 },
+    { branch: 'a1b2c3d', detached: true, changes: 0, ahead: 0, behind: 0 },
+    null
+  ][i]
 }))
 
 const ESC = '\x1b['
@@ -148,7 +164,8 @@ const am = {
     restoreSessions: false,
     notifyNeedsInput: true,
     notifyFinished: true,
-    notifySound: true
+    notifySound: true,
+    closeToTray: true
   }),
   onReveal: () => () => {},
   saveSettings: async (s) => s,

@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, dialog, Menu, Notification } from 'electron'
+import { app, shell, BrowserWindow, dialog, Menu, nativeImage, Notification, Tray } from 'electron'
 import { homedir } from 'node:os'
 import { sep } from 'node:path'
 import { randomBytes } from 'crypto'
@@ -11,6 +11,7 @@ import icon from '../../resources/icon.png?asset'
 import { createClaudeAdapter } from './adapters/claude'
 import { confirmBusy, registerConfirmReplies } from './dialogs'
 import { loadSettings, saveSavedSessions } from './config'
+import { readGitInfo } from './git'
 import { Notifier, type Notice } from './notifier'
 import { startHookServer } from './hookServer'
 import { registerIpc, sendToRenderer } from './ipc'
@@ -23,6 +24,7 @@ import { isDevToolsToggle } from './shortcuts'
 import { settleWithin, SHUTDOWN_TIMEOUT_MS } from './shutdown'
 import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
+import { hidesOnClose, trayTooltip } from './trayState'
 
 let mainWindow: BrowserWindow | null = null
 let manager: SessionManager | null = null
@@ -33,11 +35,27 @@ let shuttingDown = false
 let quitAsking = false
 /** Notifications on screen, kept so their click handlers stay alive until they are dismissed. */
 const openNotices = new Set<Notification>()
+let tray: Tray | null = null
+/** The "still running in the tray" note is shown once per run. */
+let trayHintShown = false
 
-/** Shows a desktop notification; clicking it brings the window forward on that session. */
-function showNotice(notice: Notice): void {
+/** Brings the window back from the tray, the taskbar or behind other windows. */
+function showWindow(): BrowserWindow | null {
+  const win = mainWindow
+  if (!win || win.isDestroyed()) return null
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  return win
+}
+
+/** Shows a notification and keeps it alive until it is dismissed or clicked. */
+function notify(
+  options: { title: string; body: string; silent: boolean },
+  onClick: () => void
+): void {
   if (!Notification.isSupported()) return
-  const n = new Notification({ title: notice.title, body: notice.body, silent: notice.silent })
+  const n = new Notification(options)
   openNotices.add(n)
   const forget = (): void => {
     openNotices.delete(n)
@@ -46,16 +64,66 @@ function showNotice(notice: Notice): void {
   n.on('failed', forget)
   n.on('click', () => {
     forget()
-    const win = mainWindow
-    if (!win || win.isDestroyed()) return
-    if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
-    sendToRenderer(win, IPC.reveal, notice.sessionId)
+    onClick()
   })
   n.show()
+}
+
+function closeToTrayEnabled(): boolean {
+  try {
+    return loadSettings(app.getPath('userData')).closeToTray
+  } catch {
+    return false
+  }
+}
+
+/** Asks before ending busy sessions; resolves true when there are none or the user agrees. */
+async function confirmQuit(win: BrowserWindow): Promise<boolean> {
+  const m = manager
+  if (!m?.hasBusy()) return true
+  if (quitAsking) return false
+  quitAsking = true
+  const busy = m.list().filter((s) => m.isBusy(s.id)).length
+  const message = `${busy} session${busy === 1 ? ' is' : 's are'} still busy. Quitting ends ${busy === 1 ? 'it' : 'them'}.`
+  const quit = await confirmBusy(win, { title: `Quit ${APP_NAME}?`, message, confirmLabel: 'Quit' })
+  quitAsking = false
+  return quit
+}
+
+/** Quit for real (tray menu, or closing the window when it does not hide): ends every session. */
+async function requestQuit(): Promise<void> {
+  if (shuttingDown) return
+  const win = manager?.hasBusy() ? showWindow() : mainWindow
+  if (win && !win.isDestroyed() && !(await confirmQuit(win))) return
+  shuttingDown = true
+  app.quit()
+}
+
+function refreshTray(): void {
+  if (tray && !tray.isDestroyed()) tray.setToolTip(trayTooltip(APP_NAME, manager?.list() ?? []))
+}
+
+function createTray(): void {
+  tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }))
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: `Open ${APP_NAME}`, click: () => void showWindow() },
+      { type: 'separator' },
+      { label: `Quit ${APP_NAME}`, click: () => void requestQuit() }
+    ])
+  )
+  tray.on('click', () => void showWindow())
+  refreshTray()
+}
+
+/** Shows a desktop notification; clicking it brings the window forward on that session. */
+function showNotice(notice: Notice): void {
+  notify({ title: notice.title, body: notice.body, silent: notice.silent }, () => {
+    const win = showWindow()
+    if (win) sendToRenderer(win, IPC.reveal, notice.sessionId)
+  })
   // The taskbar button flashes until the window is focused again.
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.flashFrame(true)
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) mainWindow.flashFrame(true)
 }
 
 function createWindow(): BrowserWindow {
@@ -82,19 +150,27 @@ function createWindow(): BrowserWindow {
   win.on('focus', () => win.flashFrame(false))
 
   win.on('close', (e) => {
-    if (shuttingDown || !manager?.hasBusy()) return
-    const busy = manager.list().filter((s) => manager?.isBusy(s.id)).length
+    if (shuttingDown) return
+    if (hidesOnClose(closeToTrayEnabled(), manager?.list() ?? [])) {
+      // Sessions keep running; the tray icon brings the window back.
+      e.preventDefault()
+      win.hide()
+      if (!trayHintShown) {
+        trayHintShown = true
+        notify(
+          {
+            title: `${APP_NAME} is still running`,
+            body: 'Your sessions keep running. Use the tray icon to reopen or quit.',
+            silent: true
+          },
+          () => void showWindow()
+        )
+      }
+      return
+    }
+    if (!manager?.hasBusy()) return
     e.preventDefault()
-    if (quitAsking) return
-    quitAsking = true
-    const message = `${busy} session${busy === 1 ? ' is' : 's are'} still busy. Quitting ends ${busy === 1 ? 'it' : 'them'}.`
-    const prompt = { title: `Quit ${APP_NAME}?`, message, confirmLabel: 'Quit' }
-    void confirmBusy(win, prompt).then((quit) => {
-      quitAsking = false
-      if (!quit) return
-      shuttingDown = true
-      app.quit()
-    })
+    void requestQuit()
   })
 
   // No app shortcuts reach past the terminal: Ctrl+R, Ctrl+W and the zoom keys belong to xterm.
@@ -157,16 +233,19 @@ async function startBackend(): Promise<void> {
     emitUpdated: (info) => {
       sendToRenderer(mainWindow, IPC.updated, info)
       notifier.update(info)
+      refreshTray()
     },
     emitRemoved: (id) => {
       sendToRenderer(mainWindow, IPC.removed, id)
       notifier.remove(id)
+      refreshTray()
     },
     readContext: (p) => (transcriptAllowed(p) ? readLatestContext(p) : Promise.resolve(null)),
     listSubagents: (p, since) =>
       transcriptAllowed(p) ? listSubagents(p, since) : Promise.resolve([]),
     readSubagentTranscript: (p, agentId) =>
       transcriptAllowed(p) ? readSubagentTranscript(p, agentId) : Promise.resolve([]),
+    readGit: readGitInfo,
     onSavedChanged: (sessions) => saveSavedSessions(dataDir, sessions)
   })
   tickTimer = setInterval(() => manager?.tick(), 1000)
@@ -175,7 +254,12 @@ async function startBackend(): Promise<void> {
   registerConfirmReplies()
 }
 
+// One copy at a time: with the window hidden in the tray, starting the app again shows it.
+if (!app.requestSingleInstanceLock()) app.quit()
+app.on('second-instance', () => void showWindow())
+
 app.whenReady().then(async () => {
+  if (!app.hasSingleInstanceLock()) return
   electronApp.setAppUserModelId('com.agentmanager')
   // The default menu binds Ctrl+R (reload), Ctrl+W (close) and zoom keys; the terminal needs them.
   Menu.setApplicationMenu(null)
@@ -196,6 +280,7 @@ app.whenReady().then(async () => {
   mainWindow.on('closed', () => {
     mainWindow = null
   })
+  createTray()
 })
 
 // Quit when all windows are closed, except on macOS.

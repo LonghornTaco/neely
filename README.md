@@ -84,6 +84,19 @@ The gear button opens the settings: session restore, and the notification option
   that had ended, are not in the file and do not come back.
 - Each restored session starts a Claude process at launch; nothing is sent to it until you type.
 
+## Running in the tray
+
+With "Keep running in the tray" on (the default), closing the window while sessions are open
+hides it instead of quitting. The sessions keep running and notifications still arrive.
+
+- The tray icon brings the window back (click, or "Open" in its menu). Its tooltip shows how many
+  sessions are open and how many need input. Starting the app again also just shows the window:
+  only one copy runs at a time.
+- "Quit" in the tray menu ends every session, after the usual question if any is busy.
+- With no session open, or with the setting off, closing the window quits as before.
+- The sessions live in the app's process: they do not survive the app crashing, an update or a
+  reboot. Session restore covers those by resuming the conversations.
+
 ## Notifications
 
 When a session turns to Needs input or Finished while the app window is not focused, the app
@@ -156,6 +169,18 @@ Each tile and the focus header show how full the session's context window is, fo
   200k tokens unless the model is known to run with a 1M window, its name carries `[1m]`, or the
   usage is already above 200k. See `src/shared/context.ts`.
 
+## Git branch
+
+Each grid tile and the focus header show the git state of the session's folder: the branch (or
+the short commit id on a detached HEAD), an amber chip with the number of uncommitted changes
+(untracked files included), and `↑n ↓n` for commits ahead of and behind the upstream. A folder
+that is not a repository says so.
+
+It comes from `git --no-optional-locks status --porcelain=v2 --branch` run in the folder: when
+the session starts, after a tool call or the end of a turn, and every 15 s. Nothing is fetched,
+so "behind" is as of your last fetch, and the command never takes the index lock an agent's own
+git command needs. See `src/shared/git.ts` and `src/main/git.ts`.
+
 ## Subagents
 
 When a session starts subagents, they show as read-only children of its tile. A subagent only
@@ -199,7 +224,7 @@ files are only read. See `src/shared/subagents.ts` and `src/main/subagents.ts`.
 - Tiles are the same terminal drawn small. A pane's terminal is fitted with the WebGL renderer's
   cell size; tiles use the DOM renderer, whose cell is slightly wider, so a tile can crop a few
   columns at the right edge.
-- Closing the app ends every session (history stays on disk; reopen from the launcher and use
+- Quitting the app ends every session (history stays on disk; reopen from the launcher and use
   `/resume`). They are reopened on the next start only if "Reopen sessions on start" is on.
 - Only Claude Code is supported; only full and left/right split layouts exist.
 - Windows only.

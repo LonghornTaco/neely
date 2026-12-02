@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import type { ContextUsage } from '@shared/context'
+import { sameGit, type GitInfo } from '@shared/git'
 import { sameSubagents, type SubagentInfo, type TranscriptEntry } from '@shared/subagents'
 import { conversationIdOf, type SavedSession } from '@shared/settings'
 import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
@@ -39,6 +40,8 @@ const REFRESH_HOOKS = new Set([
 export const CONTEXT_READ_DELAY_MS = 300
 /** While a subagent is running, look again this often: nothing else reports that it finished. */
 export const SUBAGENT_POLL_MS = 2000
+/** The branch is also read on this timer: you can switch branches without the agent doing anything. */
+export const GIT_POLL_MS = 15_000
 
 export interface SessionManagerDeps {
   ptyFactory: PtyFactory
@@ -58,6 +61,8 @@ export interface SessionManagerDeps {
   listSubagents?(transcriptPath: string, since: number): Promise<SubagentInfo[]>
   /** Reads one subagent's transcript for the read-only view. */
   readSubagentTranscript?(transcriptPath: string, agentId: string): Promise<TranscriptEntry[]>
+  /** Reads the git state of a folder (null: not a repository); omitted means git is not shown. */
+  readGit?(dirPath: string): Promise<GitInfo | null>
   /** Called with the sessions to reopen next time, whenever that list changes. */
   onSavedChanged?(sessions: SavedSession[]): void
 }
@@ -73,6 +78,7 @@ interface Session {
   conversationId?: string
   refreshTimer?: ReturnType<typeof setTimeout>
   subagentsReadAt: number
+  gitReadAt: number
 }
 
 export class SessionManager {
@@ -105,6 +111,7 @@ export class SessionManager {
       state,
       launchedAt: d.now(),
       subagentsReadAt: 0,
+      gitReadAt: 0,
       ...(conversationId ? { conversationId } : {}),
       info: {
         id,
@@ -140,6 +147,7 @@ export class SessionManager {
       this.savedChanged()
     })
     this.savedChanged()
+    void this.refreshGit(session)
     return { ...session.info }
   }
 
@@ -190,12 +198,27 @@ export class SessionManager {
 
   /** One pending read per session: a burst of hooks reads the files once. */
   private scheduleRefresh(s: Session): void {
-    if (!s.transcriptPath) return
     clearTimeout(s.refreshTimer)
     s.refreshTimer = setTimeout(() => {
       void this.refreshContext(s)
       void this.refreshSubagents(s)
+      void this.refreshGit(s)
     }, CONTEXT_READ_DELAY_MS)
+  }
+
+  private async refreshGit(s: Session): Promise<void> {
+    const { readGit } = this.deps
+    if (!readGit) return
+    s.gitReadAt = this.deps.now()
+    let git: GitInfo | null
+    try {
+      git = await readGit(s.info.dirPath)
+    } catch {
+      return
+    }
+    if (this.sessions.get(s.info.id) !== s || sameGit(s.info.git, git)) return
+    s.info = { ...s.info, git }
+    this.deps.emitUpdated({ ...s.info })
   }
 
   private async refreshSubagents(s: Session): Promise<void> {
@@ -253,6 +276,7 @@ export class SessionManager {
       this.apply(s, { type: 'tick', at })
       const running = s.info.subagents?.some((k) => k.status === 'working')
       if (running && at - s.subagentsReadAt >= SUBAGENT_POLL_MS) void this.refreshSubagents(s)
+      if (at - s.gitReadAt >= GIT_POLL_MS) void this.refreshGit(s)
     }
   }
 

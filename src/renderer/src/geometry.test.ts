@@ -8,10 +8,10 @@ const order8 = ids(8)
 const [a, b] = order8
 
 describe('computePlacements', () => {
-  it('grid, 8 sessions: 4 columns of 270x250 with 24 gaps', () => {
+  it('grid, 8 sessions: 4 columns of 270x272 with 24 gaps', () => {
     const p = computePlacements({ mode: 'grid' }, order8, area)
-    expect(p.byId[order8[0]].rect).toEqual({ x: 24, y: 8, w: 270, h: 250 })
-    expect(p.byId[order8[5]].rect).toMatchObject({ x: 318, y: 282 })
+    expect(p.byId[order8[0]].rect).toEqual({ x: 24, y: 8, w: 270, h: 272 })
+    expect(p.byId[order8[5]].rect).toMatchObject({ x: 318, y: 304 })
     for (const id of order8) expect(p.byId[id].role).toBe('tile')
     expect(p.emptySlot).toBeNull()
   })
@@ -171,7 +171,7 @@ describe('subagents', () => {
   it('grid: an open family puts a 176 panel under its row and moves the rows below down', () => {
     const plain = computePlacements({ mode: 'grid' }, order8, area)
     const p = computePlacements({ mode: 'grid' }, order8, area, kids(a))
-    expect(p.familyPanel).toEqual({ x: 24, y: 8 + 250 + 22, w: 1152, h: 176 })
+    expect(p.familyPanel).toEqual({ x: 24, y: 8 + 272 + 22, w: 1152, h: 176 })
     expect(p.byId[order8[3]].rect).toEqual(plain.byId[order8[3]].rect)
     expect(p.byId[order8[4]].rect.y).toBe(plain.byId[order8[4]].rect.y + 22 + 176)
     expect(p.contentHeight).toBe(plain.contentHeight + 22 + 176)

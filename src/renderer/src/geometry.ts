@@ -50,7 +50,7 @@ const GRID_COLS = 4
 const GRID_GAP = 24
 const GRID_TOP = 8
 const GRID_BOTTOM = 24
-const TILE_ASPECT = 250 / 270
+const TILE_ASPECT = 272 / 270
 export const HEADER_TOP = 2
 export const HEADER_H = 48
 const PANE_TOP = 58
@@ -72,7 +72,7 @@ const CHILD_COL_W = CHILD_TILE_W + 4
 const CHILD_COL_GAP = 10
 const READER_GAP = 16
 
-const FOOTER = { tile: 66, strip: 46, split: 48, full: 0 } as const
+const FOOTER = { tile: 88, strip: 46, split: 48, full: 0 } as const
 /** Inset between a tile's screen edge and the (scaled) terminal inside it. */
 const SCREEN_PAD: Record<Role, number> = { tile: 10, strip: 6, pane: 12 }
 

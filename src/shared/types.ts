@@ -1,4 +1,5 @@
 import type { ContextUsage } from './context'
+import type { GitInfo } from './git'
 import type { SubagentInfo } from './subagents'
 
 export type SessionId = string
@@ -23,6 +24,8 @@ export interface SessionInfo {
   context?: ContextUsage
   /** Subagents this session has started since the app launched it, oldest first. */
   subagents?: SubagentInfo[]
+  /** Git state of the folder: null when it is not a repository, absent until first read. */
+  git?: GitInfo | null
 }
 export const IPC = {
   listDirs: 'dirs:list',

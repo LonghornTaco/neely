@@ -7,6 +7,7 @@ import { ringFor, statusLook } from '../theme'
 import { useStore } from '../store'
 import { CloseButton } from './CloseButton'
 import { ContextMeter } from './ContextMeter'
+import { GitLine } from './GitLine'
 import { KidsIcon } from './KidsIcon'
 
 export function StatusDot({ color, pulse }: { color: string; pulse?: boolean }): React.JSX.Element {
@@ -165,6 +166,7 @@ export function Tile({
             <span className="tile-name">{info.dirName}</span>
             {!isStrip && <span className="tile-agent">{info.agentLabel}</span>}
           </div>
+          {role === 'tile' && <GitLine git={info.git} />}
           <div className="tile-row tile-status">
             <StatusDot color={look.color} pulse={look.pulse} />
             {showLabel && (

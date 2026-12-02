@@ -8,13 +8,16 @@ export interface Settings {
   notifyFinished: boolean
   /** Notifications play the system sound. */
   notifySound: boolean
+  /** Closing the window keeps the app (and its sessions) running in the system tray. */
+  closeToTray: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   restoreSessions: false,
   notifyNeedsInput: true,
   notifyFinished: true,
-  notifySound: true
+  notifySound: true,
+  closeToTray: true
 }
 
 /** Settings from untrusted input (the config file, the renderer): unknown or bad fields get defaults. */

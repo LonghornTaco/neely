@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   CONTEXT_READ_DELAY_MS,
+  GIT_POLL_MS,
   SUBAGENT_POLL_MS,
   SessionManager,
   type PtyLike
@@ -580,6 +581,54 @@ describe('SessionManager', () => {
       const err = vi.spyOn(console, 'error').mockImplementation(() => {})
       expect(() => m.launch(dir, 'new', 80, 24)).not.toThrow()
       err.mockRestore()
+    })
+  })
+
+  describe('git state', () => {
+    const main = { branch: 'main', detached: false, changes: 0, ahead: 0, behind: 0 }
+    function withGit(read: () => typeof main | null) {
+      const c2 = setup()
+      const readGit = vi.fn(async (_dir: string) => read())
+      const m = new SessionManager({ ...c2.deps, readGit })
+      return { ...c2, m, readGit }
+    }
+
+    it('is read at launch, after a turn and on a timer, and emitted only when it changes', async () => {
+      vi.useFakeTimers()
+      try {
+        let state: typeof main | null = main
+        const x = withGit(() => state)
+        const { id } = x.m.launch(dir, 'new', 80, 24)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(x.readGit).toHaveBeenCalledWith(dir.path)
+        expect(x.m.list()[0].git).toEqual(main)
+        const n = x.updates.length
+
+        x.m.handleHook({ sessionId: id, name: 'Stop' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.readGit).toHaveBeenCalledTimes(2)
+        expect(x.updates.filter((u) => u.git !== undefined)).toHaveLength(
+          x.updates.length - (n - 1)
+        )
+
+        state = { ...main, branch: 'feat/x', changes: 2 }
+        x.m.tick()
+        expect(x.readGit).toHaveBeenCalledTimes(2) // read a moment ago
+        x.advance(GIT_POLL_MS)
+        x.m.tick()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(x.readGit).toHaveBeenCalledTimes(3)
+        expect(x.m.list()[0].git).toMatchObject({ branch: 'feat/x', changes: 2 })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a folder that is not a repository is remembered as null', async () => {
+      const x = withGit(() => null)
+      x.m.launch(dir, 'new', 80, 24)
+      await new Promise((r) => setTimeout(r, 0))
+      expect(x.m.list()[0].git).toBeNull()
     })
   })
 })

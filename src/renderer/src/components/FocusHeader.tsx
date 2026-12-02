@@ -5,6 +5,7 @@ import { useStore } from '../store'
 import { StatusDot } from './Tile'
 import { CloseButton } from './CloseButton'
 import { ContextMeter } from './ContextMeter'
+import { GitLine } from './GitLine'
 
 const ICON_RECT = (
   <rect
@@ -101,6 +102,7 @@ export function FocusHeader(): React.JSX.Element {
               {look.label}
             </span>
             <span className="focus-path">{current.dirPath}</span>
+            {current.git && <GitLine git={current.git} />}
             <ContextMeter usage={current.context} />
             {!!current.subagents?.length && (
               <span className="focus-kids">
