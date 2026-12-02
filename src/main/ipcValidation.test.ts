@@ -64,8 +64,9 @@ describe('isAllowedExternalUrl', () => {
 })
 
 describe('existsOnPath', () => {
-  const a = path.join('C:', 'a')
-  const b = path.join('C:', 'b')
+  // no drive letter: its colon is what separates PATH entries outside Windows
+  const a = path.join(path.sep, 'tools', 'a')
+  const b = path.join(path.sep, 'tools', 'b')
   const pathVar = [a, `"${b}"`, ''].join(path.delimiter)
   it('finds an exe in a PATH directory', () => {
     expect(existsOnPath('pwsh.exe', pathVar, (p) => p === path.join(b, 'pwsh.exe'))).toBe(true)
