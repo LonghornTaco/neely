@@ -43,6 +43,17 @@ export const SUBAGENT_POLL_MS = 2000
 /** The branch is also read on this timer: you can switch branches without the agent doing anything. */
 export const GIT_POLL_MS = 15_000
 
+/**
+ * Closing a session first asks the agent to quit, so it can shut down cleanly (Claude Code then
+ * releases Remote Control and its place in the session registry): Ctrl+C, three times. At a
+ * prompt the second one quits; mid-turn the first one interrupts. A key that arrives after the
+ * agent has gone lands in the shell, where it does nothing.
+ */
+export const EXIT_KEYS = ['\x03', '\x03', '\x03']
+export const EXIT_KEY_GAP_MS = 150
+/** How long the agent then gets to leave before its processes are killed (it takes about 2 s). */
+export const EXIT_GRACE_MS = 3000
+
 export interface SessionManagerDeps {
   ptyFactory: PtyFactory
   shell: { file: string; baseArgs: string[] }
@@ -53,6 +64,8 @@ export interface SessionManagerDeps {
   now(): number
   dirExists(path: string): boolean
   killTree(pid: number): Promise<void>
+  /** Resolves after `ms`; omitted means real time. Tests pass one that does not wait. */
+  wait?(ms: number): Promise<void>
   emitData(id: SessionId, data: string): void
   emitUpdated(info: SessionInfo): void
   emitRemoved(id: SessionId): void
@@ -69,6 +82,10 @@ export interface SessionManagerDeps {
 }
 
 interface Session {
+  /** Set when the pty has exited: there is nothing left to ask or to wait for. */
+  gone?: boolean
+  /** Called when the pty exits while the session is being closed. */
+  onGone?: () => void
   adapter: AgentAdapter
   info: SessionInfo
   pty: PtyLike
@@ -87,6 +104,8 @@ export class SessionManager {
   private sessions = new Map<SessionId, Session>()
   /** Set while the app shuts down: closing everything must not empty the saved list. */
   private closingAll = false
+  /** Sessions already removed whose processes are still being ended. */
+  private ending = new Set<Promise<void>>()
 
   constructor(private deps: SessionManagerDeps) {}
 
@@ -137,6 +156,8 @@ export class SessionManager {
       this.apply(session, { type: 'output', at: d.now() })
     })
     pty.onExit(() => {
+      session.gone = true
+      session.onGone?.()
       if (this.sessions.get(id) !== session || session.info.ended) return
       // its subagents died with it: none is left running
       const subagents = session.info.subagents?.map((k) =>
@@ -302,37 +323,73 @@ export class SessionManager {
   }
 
   /**
-   * Live: kill the process tree, then remove. Always removes, even if killTree rejects: then the
-   * pty is killed directly (best effort) and the killTree error is rethrown after removing.
+   * Removes the session at once, then ends it: the agent is asked to quit, given a moment, and
+   * whatever is left of its process tree is killed. Resolves when that is done. If killTree
+   * rejects, the pty is killed directly (best effort) and the error is rethrown.
    */
   async close(id: SessionId): Promise<void> {
     const s = this.sessions.get(id)
     if (!s) return
     clearTimeout(s.refreshTimer)
+    const wasLive = !s.info.ended
+    s.info = { ...s.info, ended: true }
+    this.sessions.delete(id)
+    this.deps.emitRemoved(id)
+    this.savedChanged()
+    if (!wasLive) return
+    const done = this.end(s)
+    this.ending.add(done)
     try {
-      if (!s.info.ended) {
-        s.info = { ...s.info, ended: true }
-        try {
-          await this.deps.killTree(s.pty.pid)
-        } catch (err) {
-          try {
-            s.pty.kill()
-          } catch {
-            // best effort: the killTree error below is the one that matters
-          }
-          throw err
-        }
-      }
+      await done
     } finally {
-      this.sessions.delete(id)
-      this.deps.emitRemoved(id)
-      this.savedChanged()
+      this.ending.delete(done)
     }
+  }
+
+  private async end(s: Session): Promise<void> {
+    await this.askToExit(s)
+    try {
+      await this.deps.killTree(s.pty.pid)
+    } catch (err) {
+      try {
+        s.pty.kill()
+      } catch {
+        // best effort: the killTree error is the one that matters
+      }
+      throw err
+    }
+  }
+
+  /** Sends the exit keys, then waits out the grace period; returns early once the pty has exited. */
+  private async askToExit(s: Session): Promise<void> {
+    const wait =
+      this.deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+    const gone = new Promise<void>((resolve) => {
+      s.onGone = resolve
+      if (s.gone) resolve()
+    })
+    const ask = async (): Promise<void> => {
+      for (const key of EXIT_KEYS) {
+        if (s.gone) return
+        try {
+          s.pty.write(key)
+        } catch {
+          return // the pty is already closed
+        }
+        await wait(EXIT_KEY_GAP_MS)
+      }
+      await wait(EXIT_GRACE_MS)
+    }
+    await Promise.race([ask(), gone])
   }
 
   async closeAll(): Promise<void> {
     this.closingAll = true
-    const results = await Promise.allSettled([...this.sessions.keys()].map((id) => this.close(id)))
+    const results = await Promise.allSettled([
+      ...[...this.sessions.keys()].map((id) => this.close(id)),
+      // sessions closed a moment ago may still be ending
+      ...this.ending
+    ])
     const failed = results.filter((r) => r.status === 'rejected')
     if (failed.length > 0)
       console.error(`closeAll: ${failed.length} session(s) failed to close cleanly`, failed[0])

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   CONTEXT_READ_DELAY_MS,
+  EXIT_GRACE_MS,
+  EXIT_KEY_GAP_MS,
   GIT_POLL_MS,
   SUBAGENT_POLL_MS,
   SessionManager,
@@ -64,6 +66,7 @@ function setup(opts: { reportsStatus?: boolean; baseEnv?: Record<string, string>
     baseEnv: opts.baseEnv ?? { PATH: 'x' },
     now: () => t,
     dirExists: vi.fn(() => true),
+    wait: vi.fn(async (_ms: number) => {}),
     killTree: vi.fn(async (_pid: number) => {
       events.push('kill')
     }),
@@ -199,12 +202,76 @@ describe('SessionManager', () => {
     expect(c.m.list()[0].status).toBe('idle')
   })
 
-  it('close() on a live session calls killTree(pid), then emitRemoved', async () => {
+  it('close() removes a live session at once, then asks the agent to quit before killing the tree', async () => {
     const { id } = c.m.launch(dir, 'new', 80, 24)
-    await c.m.close(id)
-    expect(c.deps.killTree).toHaveBeenCalledWith(4242)
-    expect(c.events).toEqual(['kill', 'removed'])
+    c.deps.wait.mockImplementation(async (ms: number) => {
+      c.events.push(`wait ${ms}`)
+    })
+    const closing = c.m.close(id)
     expect(c.m.list()).toEqual([])
+    expect(c.events).toEqual(['removed', `wait ${EXIT_KEY_GAP_MS}`])
+    await closing
+    expect(c.ptys[0].written).toEqual(['\x03', '\x03', '\x03'])
+    expect(c.deps.killTree).toHaveBeenCalledWith(4242)
+    expect(c.events).toEqual([
+      'removed',
+      `wait ${EXIT_KEY_GAP_MS}`,
+      `wait ${EXIT_KEY_GAP_MS}`,
+      `wait ${EXIT_KEY_GAP_MS}`,
+      `wait ${EXIT_GRACE_MS}`,
+      'kill'
+    ])
+  })
+
+  it('close() stops waiting as soon as the pty exits', async () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    let release: () => void = () => {}
+    c.deps.wait.mockImplementation(
+      (ms: number) =>
+        new Promise<void>((resolve) => {
+          if (ms === EXIT_GRACE_MS) release = resolve
+          else resolve()
+        })
+    )
+    const closing = c.m.close(id)
+    await vi.waitFor(() => expect(c.ptys[0].written).toHaveLength(3))
+    expect(c.deps.killTree).not.toHaveBeenCalled()
+    c.ptys[0].exitCb() // the shell went away on its own: no need to sit out the grace period
+    await closing
+    expect(c.deps.killTree).toHaveBeenCalledWith(4242)
+    release()
+  })
+
+  it('close() of an ended session sends nothing and kills nothing', async () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    c.ptys[0].exitCb()
+    await c.m.close(id)
+    expect(c.ptys[0].written).toEqual([])
+    expect(c.deps.killTree).not.toHaveBeenCalled()
+    expect(c.m.list()).toEqual([])
+  })
+
+  it('closeAll() also waits for a session that was closed a moment before', async () => {
+    const { id } = c.m.launch(dir, 'new', 80, 24)
+    let release: () => void = () => {}
+    c.deps.wait.mockImplementation(
+      (ms: number) =>
+        new Promise<void>((resolve) => {
+          if (ms === EXIT_GRACE_MS) release = resolve
+          else resolve()
+        })
+    )
+    const closing = c.m.close(id)
+    await vi.waitFor(() => expect(c.ptys[0].written).toHaveLength(3))
+    let allDone = false
+    const all = c.m.closeAll().then(() => {
+      allDone = true
+    })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(allDone).toBe(false)
+    release()
+    await Promise.all([closing, all])
+    expect(c.deps.killTree).toHaveBeenCalledTimes(1)
   })
 
   it('close() still removes the session when killTree rejects', async () => {
@@ -215,15 +282,12 @@ describe('SessionManager', () => {
     expect(c.m.list()).toEqual([])
   })
 
-  it('close() kills the pty directly when killTree rejects, before removing', async () => {
+  it('close() kills the pty directly when killTree rejects', async () => {
     const { id } = c.m.launch(dir, 'new', 80, 24)
     c.deps.killTree.mockRejectedValueOnce(new Error('boom'))
-    c.deps.emitRemoved.mockImplementationOnce(() => {
-      c.events.push(c.ptys[0].killed ? 'removed after pty.kill' : 'removed')
-    })
     await expect(c.m.close(id)).rejects.toThrow('boom')
     expect(c.ptys[0].killed).toBe(true)
-    expect(c.events).toEqual(['removed after pty.kill'])
+    expect(c.events).toEqual(['removed'])
   })
 
   it('close() keeps the killTree error when the fallback pty.kill also throws', async () => {

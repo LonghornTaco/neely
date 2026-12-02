@@ -38,6 +38,7 @@ describe.skipIf(process.platform !== 'win32')('SessionManager with real node-pty
       },
       shell: resolveShell((exe) => existsOnPath(exe, process.env.PATH)),
       adapters: [adapter],
+      wait: async () => {},
       secret: 's',
       baseEnv: definedEnv(process.env),
       now: () => Date.now(),

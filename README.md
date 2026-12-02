@@ -273,6 +273,14 @@ turn, and every 2 s while a subagent is running. Only subagents started after th
 the session are listed, so resuming an old session does not bring back its earlier ones. The
 files are only read. See `src/shared/subagents.ts` and `src/main/subagents.ts`.
 
+## Closing a session
+
+Closing a tile removes it at once. Behind it the agent is first asked to quit (Ctrl+C three
+times, 150 ms apart), given 3 s to leave, and then whatever is left of its process tree is
+killed. A Claude Code session at its prompt quits on its own in about 2 s, which lets it release
+Remote Control and its entry in Claude's session registry; one that does not quit in time is
+killed as before. Quitting the app does the same for every session, so it takes about 3 s.
+
 ## Known limits
 
 - Subagent tiles are not live terminals: Claude Code runs subagents inside the parent's process,
