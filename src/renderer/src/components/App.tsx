@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { APP_NAME } from '@shared/appName'
-import { TITLE_BAR_H, WINDOW_BUTTONS_W } from '../geometry'
+import { TITLE_BAR_H, titleBarInsets } from '../geometry'
 import { MORPH_EASE, MORPH_MS } from '../theme'
 import { initStore } from '../store'
 import { AppIcon } from './AppIcon'
@@ -24,7 +24,10 @@ function useBlockStrayDrops(): void {
 
 function TitleBar(): React.JSX.Element {
   return (
-    <div className="titlebar" style={{ height: TITLE_BAR_H, paddingRight: WINDOW_BUTTONS_W }}>
+    <div
+      className="titlebar"
+      style={{ height: TITLE_BAR_H, ...titleBarInsets(navigator.userAgent) }}
+    >
       <div className="app-name">
         <AppIcon size={20} />
         {APP_NAME}

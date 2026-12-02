@@ -18,7 +18,7 @@ export interface AgentAdapter {
   /** Write any files the adapter needs. */
   prepare(ctx: { dataDir: string; port: number }): void
   /**
-   * PowerShell command text that starts the agent. With a conversation id it reopens that
+   * Command text for the session's shell that starts the agent. With a conversation id it reopens that
    * conversation, whatever the mode.
    */
   command(mode: LaunchMode, conversationId?: string): string

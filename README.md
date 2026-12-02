@@ -16,6 +16,22 @@ side by side.
 - PowerShell 7 (`pwsh`) is used when installed, otherwise Windows PowerShell.
 - Node.js and npm.
 
+### macOS (experimental)
+
+The app also runs from source on macOS; there is no packaged Mac build yet. It needs `claude`
+(or another supported agent) on the `PATH` of your login shell, plus Node.js and npm. What is
+different there:
+
+- Sessions run in your own shell (`$SHELL`, zsh by default), started as a login shell so your
+  profile applies. When the agent exits you are left in that shell, as on Windows.
+- At startup the app asks your login shell for its `PATH`, because an app started from the
+  Finder or the Dock does not get the one your terminal has.
+- The window buttons are on the left, Cmd+Q quits (after the same question about busy
+  sessions), and Cmd+C and Cmd+V copy and paste. The status color is shown on the Dock icon
+  and on the menu bar icon.
+- Closing the window quits, unless "Keep running in the tray" hides it; the menu bar icon or
+  the Dock icon brings it back.
+
 ## Run in development
 
 ```
@@ -92,10 +108,19 @@ hides it instead of quitting. The sessions keep running and notifications still 
 - The tray icon brings the window back (click, or "Open" in its menu). Its tooltip shows how many
   sessions are open and how many need input. Starting the app again also just shows the window:
   only one copy runs at a time.
-- "Quit" in the tray menu ends every session, after the usual question if any is busy.
+- "Quit" in the tray menu ends every session, after the warning below.
 - With no session open, or with the setting off, closing the window quits as before.
 - The sessions live in the app's process: they do not survive the app crashing, an update or a
   reboot. Session restore covers those by resuming the conversations.
+
+## Warning before quitting
+
+With "Warn before quitting" on (the default), quitting while any session is open first shows a
+system dialog: it says how many sessions are open and how many are still busy, and that quitting
+ends them. "Cancel" is the default button. This covers every way of quitting: the tray menu,
+closing the window when it does not hide, and Cmd+Q on macOS. With no session open there is
+nothing to lose and the app quits at once. With the setting off, the app quits without asking,
+busy sessions included.
 
 ## Notifications
 
@@ -337,4 +362,4 @@ killed as before. Quitting the app does the same for every session, so it takes 
 - Quitting the app ends every session (history stays on disk; reopen from the launcher and use
   `/resume`). They are reopened on the next start only if "Reopen sessions on start" is on.
 - Only full and left/right split layouts exist.
-- Windows only.
+- Windows, and macOS from source (experimental). No Linux build has been tried.

@@ -12,6 +12,8 @@ export interface Settings {
   notifySound: boolean
   /** Closing the window keeps the app (and its sessions) running in the system tray. */
   closeToTray: boolean
+  /** Quitting while sessions are open asks first: quitting ends them. */
+  warnBeforeClose: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -19,7 +21,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyNeedsInput: true,
   notifyFinished: true,
   notifySound: true,
-  closeToTray: true
+  closeToTray: true,
+  warnBeforeClose: true
 }
 
 /** Settings from untrusted input (the config file, the renderer): unknown or bad fields get defaults. */

@@ -171,7 +171,8 @@ const am = {
     notifyNeedsInput: true,
     notifyFinished: true,
     notifySound: true,
-    closeToTray: true
+    closeToTray: true,
+    warnBeforeClose: true
   }),
   onReveal: () => () => {},
   saveSettings: async (s) => s,

@@ -62,7 +62,7 @@ function setup(opts: { reportsStatus?: boolean; baseEnv?: Record<string, string>
       ptys.push(p)
       return p
     }),
-    shell: { file: 'pwsh.exe', baseArgs: ['-NoLogo', '-Command'] },
+    shell: { file: 'pwsh.exe', args: (command: string) => ['-NoLogo', '-Command', command] },
     adapters: [adapter],
     secret: 'sek',
     baseEnv: opts.baseEnv ?? { PATH: 'x' },
@@ -623,7 +623,13 @@ describe('SessionManager', () => {
       startedAt: 1500,
       ...(status === 'finished' ? { endedAt: 2500, result: 'completed' } : {})
     })
-    const agent = { id: 'k1', type: 'Explore', description: 'Find', status: 'working' as const, startedAt: 1000 }
+    const agent = {
+      id: 'k1',
+      type: 'Explore',
+      description: 'Find',
+      status: 'working' as const,
+      startedAt: 1000
+    }
 
     it('lists shells with the subagents, reads on from where it was, and shows their output', async () => {
       vi.useFakeTimers()
@@ -631,14 +637,20 @@ describe('SessionManager', () => {
         const c2 = setup()
         let status: 'working' | 'finished' = 'working'
         const readShells = vi.fn(
-          async (file: string, prev: ShellTail | undefined, _since: number): Promise<ShellTail> => ({
+          async (
+            file: string,
+            prev: ShellTail | undefined,
+            _since: number
+          ): Promise<ShellTail> => ({
             file,
             offset: (prev?.offset ?? 0) + 1,
             carry: Buffer.alloc(0),
             scan: { pending: new Map(), shells: new Map([['bshell001', record(status)]]) }
           })
         )
-        const readShellOutput = vi.fn(async (_s: ShellRecord) => [{ kind: 'out' as const, text: 'ok' }])
+        const readShellOutput = vi.fn(async (_s: ShellRecord) => [
+          { kind: 'out' as const, text: 'ok' }
+        ])
         const m = new SessionManager({
           ...c2.deps,
           listSubagents: async () => [agent],
@@ -669,7 +681,10 @@ describe('SessionManager', () => {
         m.handleHook({ sessionId: id, name: 'Stop' })
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
         expect(readShells.mock.calls[1][1]?.offset).toBe(1)
-        expect(m.list()[0].subagents?.[1]).toMatchObject({ status: 'finished', result: 'completed' })
+        expect(m.list()[0].subagents?.[1]).toMatchObject({
+          status: 'finished',
+          result: 'completed'
+        })
 
         // another conversation: what was found no longer applies
         m.handleHook({ sessionId: id, name: 'SessionStart', transcriptPath: 'new.jsonl' })

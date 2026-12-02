@@ -14,6 +14,15 @@ const OUTPUT_READ = 32 * 1024
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g
 
+/**
+ * The folders Claude Code keeps the output of background shells under: `claude` in the temp
+ * folder on Windows, `/tmp/claude-<user id>` on macOS and Linux. Output is only read from these.
+ */
+export function shellOutputRoots(tmp: string, platform: NodeJS.Platform, uid: number): string[] {
+  const inTemp = path.join(tmp, 'claude')
+  return platform === 'win32' ? [inTemp] : [inTemp, `/tmp/claude-${uid}`, '/tmp/claude']
+}
+
 /** Where reading a transcript for shells has got to. */
 export interface ShellTail {
   file: string

@@ -15,6 +15,11 @@ const SWITCHES: { key: keyof Settings; name: string; help: string }[] = [
     help: 'Closing the window hides it while sessions are open: they keep running, and the tray icon brings the window back. Quit from the tray icon ends them.'
   },
   {
+    key: 'warnBeforeClose',
+    name: 'Warn before quitting',
+    help: 'Quitting while sessions are open asks first, because quitting ends them. With this off, the app quits without asking.'
+  },
+  {
     key: 'notifyNeedsInput',
     name: 'Notify when a session needs input',
     help: 'Shows a Windows notification when a session starts waiting for you and this window is not in front. Clicking it opens that session.'

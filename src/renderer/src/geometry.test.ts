@@ -1,6 +1,24 @@
 import { describe, it, expect } from 'vitest'
 import type { Layout } from '@shared/layout'
-import { computePlacements, coverScale, nearestSlot, paneRect, paneInnerSize } from './geometry'
+import {
+  computePlacements,
+  coverScale,
+  nearestSlot,
+  paneRect,
+  paneInnerSize,
+  titleBarInsets
+} from './geometry'
+
+describe('titleBarInsets', () => {
+  it('keeps clear of the window buttons: on the left on macOS, on the right elsewhere', () => {
+    expect(
+      titleBarInsets('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36')
+    ).toEqual({ paddingLeft: 84 })
+    expect(titleBarInsets('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toEqual({
+      paddingRight: 140
+    })
+  })
+})
 
 const area = { w: 1200, h: 648 }
 const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `s${i}`)

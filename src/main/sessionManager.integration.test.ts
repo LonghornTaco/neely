@@ -8,6 +8,14 @@ import { definedEnv } from './sessionEnv'
 import type { AgentAdapter } from './adapters/types'
 
 function pidAlive(pid: number): boolean {
+  if (process.platform !== 'win32') {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
   const out = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], {
     encoding: 'utf8'
   })
@@ -19,12 +27,13 @@ const adapter: AgentAdapter = {
   label: 'Fake',
   reportsStatus: false,
   prepare: () => {},
-  command: () => 'Write-Output am-ok',
+  // means the same in PowerShell and in a POSIX shell
+  command: () => 'echo am-ok',
   transcriptRoots: () => [],
   latestContext: () => null
 }
 
-describe.skipIf(process.platform !== 'win32')('SessionManager with real node-pty', () => {
+describe('SessionManager with real node-pty', () => {
   it('streams shell output, then kills the shell process on close', async () => {
     let data = ''
     const removed: string[] = []
@@ -57,7 +66,7 @@ describe.skipIf(process.platform !== 'win32')('SessionManager with real node-pty
       await new Promise((r) => setTimeout(r, 100))
     expect(data).toContain('am-ok')
 
-    // -NoExit keeps the shell alive after the command, so the pid is still running.
+    // The shell stays open after the command, so the pid is still running.
     const pid = pids[0]
     expect(pidAlive(pid)).toBe(true)
 

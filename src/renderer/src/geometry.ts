@@ -43,8 +43,17 @@ export interface Placements {
 // All values from the mockup (GridFocus). `area` is the region below the title bar and toolbar.
 export const TITLE_BAR_H = 44
 export const TOOLBAR_H = 68
-/** Right part of the title bar where Electron draws the window buttons. */
+/** Right part of the title bar where Electron draws the window buttons (Windows, Linux). */
 export const WINDOW_BUTTONS_W = 140
+/** Left part of the title bar where macOS draws its close, minimize and zoom buttons. */
+export const MAC_BUTTONS_W = 84
+
+/** The part of the title bar to keep clear of the window buttons, which macOS has on the left. */
+export function titleBarInsets(userAgent: string): { paddingLeft?: number; paddingRight?: number } {
+  return /Macintosh|Mac OS X/.test(userAgent)
+    ? { paddingLeft: MAC_BUTTONS_W }
+    : { paddingRight: WINDOW_BUTTONS_W }
+}
 const SIDE = 24
 const GRID_COLS = 4
 const GRID_GAP = 24

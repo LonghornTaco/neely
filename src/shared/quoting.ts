@@ -8,3 +8,8 @@ export function psQuote(s: string): string {
 export function quoteDroppedPaths(paths: string[]): string {
   return paths.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(' ')
 }
+
+/** Quote a string as a POSIX shell (sh, zsh, bash) single-quoted literal. */
+export function shQuote(s: string): string {
+  return `'${s.replace(/'/g, "'\\''")}'`
+}

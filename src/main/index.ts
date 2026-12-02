@@ -1,5 +1,14 @@
-import { app, shell, BrowserWindow, dialog, Menu, Notification, Tray } from 'electron'
-import { homedir, tmpdir } from 'node:os'
+import {
+  app,
+  shell,
+  BrowserWindow,
+  dialog,
+  Menu,
+  Notification,
+  Tray,
+  type MessageBoxOptions
+} from 'electron'
+import { homedir, tmpdir, userInfo } from 'node:os'
 import { execFileSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
@@ -8,12 +17,15 @@ import { is } from '@electron-toolkit/utils'
 import { APP_NAME } from '@shared/appName'
 import { IPC } from '@shared/types'
 import { overallStatus } from '@shared/statusColors'
+import type { Settings } from '@shared/settings'
 import type { Status } from '@shared/types'
 import { statusIcon } from './appIcons'
 import { createClaudeAdapter, curlCanRelay, readUserStatusLine } from './adapters/claude'
 import { createCodexAdapter } from './adapters/codex'
 import { createPlainAdapters } from './adapters/plain'
-import { confirmBusy, registerConfirmReplies } from './dialogs'
+import { registerConfirmReplies } from './dialogs'
+import { dialectFor, type ShellDialect } from './dialect'
+import { loginShellPath } from './loginEnv'
 import { loadSettings, saveSavedSessions } from './config'
 import { readGitInfo } from './git'
 import { Notifier, type Notice } from './notifier'
@@ -24,16 +36,17 @@ import { createPtyFactory, killProcessTree } from './pty'
 import { SessionManager } from './sessionManager'
 import { isAllowedTranscriptPath, readLatestContext } from './transcript'
 import { listSubagents, readSubagentTranscript } from './subagents'
-import { readShellOutput, readShells } from './shells'
+import { readShellOutput, readShells, shellOutputRoots } from './shells'
 import { isDevToolsToggle } from './shortcuts'
 import { settleWithin, SHUTDOWN_TIMEOUT_MS } from './shutdown'
 import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
 import { registerToastIdentity } from './toastIdentity'
-import { hidesOnClose, trayTooltip } from './trayState'
+import { hidesOnClose, quitWarning, trayTooltip, type QuitWarning } from './trayState'
 
 /** Windows app id: notifications and taskbar grouping go by it. */
 const APP_ID = 'com.agentmanager'
+const IS_MAC = process.platform === 'darwin'
 
 let mainWindow: BrowserWindow | null = null
 let manager: SessionManager | null = null
@@ -78,32 +91,54 @@ function notify(
   n.show()
 }
 
-function closeToTrayEnabled(): boolean {
+/** An on/off setting as it is now; off when the settings cannot be read. */
+function settingOn(key: keyof Settings): boolean {
   try {
-    return loadSettings(app.getPath('userData')).closeToTray
+    return loadSettings(app.getPath('userData'))[key]
   } catch {
     return false
   }
 }
 
-/** Asks before ending busy sessions; resolves true when there are none or the user agrees. */
-async function confirmQuit(win: BrowserWindow): Promise<boolean> {
-  const m = manager
-  if (!m?.hasBusy()) return true
+/** The warning to show before quitting, or null: the setting is off, or no session is open. */
+function pendingQuitWarning(): QuitWarning | null {
+  return settingOn('warnBeforeClose') ? quitWarning(APP_NAME, manager?.list() ?? []) : null
+}
+
+/**
+ * Asks, in a system dialog, before quitting ends open sessions. Resolves true when there is
+ * nothing to warn about or the user chose to quit.
+ */
+async function confirmQuit(): Promise<boolean> {
+  const warning = pendingQuitWarning()
+  if (!warning) return true
   if (quitAsking) return false
   quitAsking = true
-  const busy = m.list().filter((s) => m.isBusy(s.id)).length
-  const message = `${busy} session${busy === 1 ? ' is' : 's are'} still busy. Quitting ends ${busy === 1 ? 'it' : 'them'}.`
-  const quit = await confirmBusy(win, { title: `Quit ${APP_NAME}?`, message, confirmLabel: 'Quit' })
-  quitAsking = false
-  return quit
+  try {
+    const options: MessageBoxOptions = {
+      type: 'warning',
+      title: warning.message,
+      message: warning.message,
+      detail: warning.detail,
+      buttons: ['Quit', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true
+    }
+    const win = showWindow()
+    const { response } = win
+      ? await dialog.showMessageBox(win, options)
+      : await dialog.showMessageBox(options)
+    return response === 0
+  } finally {
+    quitAsking = false
+  }
 }
 
 /** Quit for real (tray menu, or closing the window when it does not hide): ends every session. */
 async function requestQuit(): Promise<void> {
   if (shuttingDown) return
-  const win = manager?.hasBusy() ? showWindow() : mainWindow
-  if (win && !win.isDestroyed() && !(await confirmQuit(win))) return
+  if (!(await confirmQuit())) return
   shuttingDown = true
   app.quit()
 }
@@ -111,10 +146,18 @@ async function requestQuit(): Promise<void> {
 /** Base sizes of the app icon at 100% display scaling. */
 const TRAY_ICON = 16
 const WINDOW_ICON = 32
+const DOCK_ICON = 128
+
+/** The status color on the app's own button: the taskbar button, or the Dock icon on macOS. */
+function setAppIcon(status: Status): void {
+  if (IS_MAC) app.dock?.setIcon(statusIcon(status, DOCK_ICON))
+  else if (mainWindow && !mainWindow.isDestroyed())
+    mainWindow.setIcon(statusIcon(status, WINDOW_ICON))
+}
 /** The status the tray and taskbar icons are drawn in right now. */
 let iconStatus: Status = 'idle'
 
-/** Tooltip and color of the tray icon, and the color of the window (taskbar) icon. */
+/** Tooltip and color of the tray icon, and the color of the taskbar or Dock icon. */
 function refreshTray(): void {
   const sessions = manager?.list() ?? []
   if (tray && !tray.isDestroyed()) tray.setToolTip(trayTooltip(APP_NAME, sessions))
@@ -122,7 +165,31 @@ function refreshTray(): void {
   if (status === iconStatus) return
   iconStatus = status
   if (tray && !tray.isDestroyed()) tray.setImage(statusIcon(status, TRAY_ICON))
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setIcon(statusIcon(status, WINDOW_ICON))
+  setAppIcon(status)
+}
+
+/**
+ * macOS has no window without a menu bar, and its Edit menu is what makes Cmd+C and Cmd+V work.
+ * Only what the terminal does not need is bound: no reload, no zoom. Quit goes through the same
+ * question about busy sessions as everywhere else.
+ */
+function macMenu(): Menu {
+  return Menu.buildFromTemplate([
+    {
+      label: APP_NAME,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { label: `Quit ${APP_NAME}`, accelerator: 'Command+Q', click: () => void requestQuit() }
+      ]
+    },
+    { role: 'editMenu' },
+    { role: 'windowMenu' }
+  ])
 }
 
 function createTray(): void {
@@ -159,6 +226,8 @@ function createWindow(): BrowserWindow {
     backgroundColor: '#0D0F13',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#090A0D', symbolColor: '#B8BFCC', height: 44 },
+    // macOS: the close, minimize and zoom buttons, centered in the 44 px title bar
+    trafficLightPosition: { x: 16, y: 15 },
     icon: statusIcon(iconStatus, WINDOW_ICON),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -178,7 +247,7 @@ function createWindow(): BrowserWindow {
 
   win.on('close', (e) => {
     if (shuttingDown) return
-    if (hidesOnClose(closeToTrayEnabled(), manager?.list() ?? [])) {
+    if (hidesOnClose(settingOn('closeToTray'), manager?.list() ?? [])) {
       // Sessions keep running; the tray icon brings the window back.
       e.preventDefault()
       win.hide()
@@ -195,7 +264,7 @@ function createWindow(): BrowserWindow {
       }
       return
     }
-    if (!manager?.hasBusy()) return
+    if (!pendingQuitWarning()) return
     e.preventDefault()
     void requestQuit()
   })
@@ -227,11 +296,12 @@ function createWindow(): BrowserWindow {
   return win
 }
 
-/** Whether this machine's curl.exe can do the status line relay (see buildStatusLine). */
-function curlRelays(): boolean {
+/** Whether this machine's curl can do the status line relay (see buildStatusLine). */
+function curlRelays(dialect: ShellDialect): boolean {
+  if (dialect.oneShell) return true
   try {
     return curlCanRelay(
-      execFileSync('curl.exe', ['--version'], {
+      execFileSync(dialect.curl, ['--version'], {
         encoding: 'utf8',
         timeout: 3000,
         windowsHide: true
@@ -245,11 +315,13 @@ function curlRelays(): boolean {
 async function startBackend(): Promise<void> {
   const secret = randomBytes(32).toString('hex')
   const claudeDir = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')
+  const dialect = dialectFor(process.platform)
   const adapters = [
-    createClaudeAdapter(
-      curlRelays() ? { userStatusLine: () => readUserStatusLine(claudeDir) } : {}
-    ),
-    createCodexAdapter(),
+    createClaudeAdapter({
+      dialect,
+      ...(curlRelays(dialect) ? { userStatusLine: () => readUserStatusLine(claudeDir) } : {})
+    }),
+    createCodexAdapter({ dialect }),
     ...createPlainAdapters()
   ]
   const server = await startHookServer({
@@ -301,8 +373,8 @@ async function startBackend(): Promise<void> {
       transcriptAllowed(p)
         ? readShells(p, prev, since, Date.now())
         : Promise.reject(new Error('transcript outside the allowed folders')),
-    // Claude Code keeps a shell's output under its own folder in the temp folder
-    readShellOutput: (shell) => readShellOutput(shell, [join(tmpdir(), 'claude')]),
+    readShellOutput: (shell) =>
+      readShellOutput(shell, shellOutputRoots(tmpdir(), process.platform, userInfo().uid)),
     readGit: readGitInfo,
     onSavedChanged: (sessions) => saveSavedSessions(dataDir, sessions)
   })
@@ -323,7 +395,12 @@ app.whenReady().then(async () => {
   app.setAppUserModelId(APP_ID)
   registerToastIdentity(APP_ID, APP_NAME, app.getPath('userData'))
   // The default menu binds Ctrl+R (reload), Ctrl+W (close) and zoom keys; the terminal needs them.
-  Menu.setApplicationMenu(null)
+  Menu.setApplicationMenu(IS_MAC ? macMenu() : null)
+  // Started from the Finder or the Dock, the app does not have the PATH of the user's terminal.
+  if (process.platform !== 'win32') {
+    const loginPath = loginShellPath(process.env.SHELL || '/bin/zsh')
+    if (loginPath) process.env.PATH = loginPath
+  }
 
   try {
     await startBackend()
@@ -344,12 +421,12 @@ app.whenReady().then(async () => {
   createTray()
 })
 
-// Quit when all windows are closed, except on macOS.
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
-})
+// The window only closes for real when the app is to quit (otherwise it hides, see 'close'),
+// on macOS too: without its window nothing would show the sessions that are still running.
+app.on('window-all-closed', () => app.quit())
+
+// macOS: clicking the Dock icon brings back a window that was hidden to the menu bar.
+app.on('activate', () => void showWindow())
 
 // Stop the tick, end every session and close the hook server before the app exits.
 app.on('before-quit', (e) => {

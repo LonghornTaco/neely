@@ -10,6 +10,7 @@ import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types
 import { initialStatus, reduceStatus, type StatusEvent, type StatusState } from '@shared/status'
 import { SECRET_ENV, SESSION_ENV, type AgentAdapter } from './adapters/types'
 import type { HookEvent } from './hookServer'
+import type { SessionShell } from './shell'
 
 export interface PtyLike {
   pid: number
@@ -58,7 +59,7 @@ export const EXIT_GRACE_MS = 3000
 
 export interface SessionManagerDeps {
   ptyFactory: PtyFactory
-  shell: { file: string; baseArgs: string[] }
+  shell: SessionShell
   /** The agents a session can run; the first is used when none is named. */
   adapters: AgentAdapter[]
   secret: string
@@ -145,11 +146,12 @@ export class SessionManager {
     if (!d.dirExists(dir.path)) throw new Error(`Directory not found: ${dir.path}`)
     const id = randomUUID()
     const env = { ...d.baseEnv, [SESSION_ENV]: id, [SECRET_ENV]: d.secret }
-    const pty = d.ptyFactory(
-      d.shell.file,
-      [...d.shell.baseArgs, adapter.command(mode, conversationId)],
-      { cwd: dir.path, cols, rows, env }
-    )
+    const pty = d.ptyFactory(d.shell.file, d.shell.args(adapter.command(mode, conversationId)), {
+      cwd: dir.path,
+      cols,
+      rows,
+      env
+    })
     const state = initialStatus(d.now(), adapter.reportsStatus)
     const session: Session = {
       pty,

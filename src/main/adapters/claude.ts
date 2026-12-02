@@ -3,7 +3,7 @@ import path from 'path'
 import { agentLabel } from '@shared/agents'
 import { latestContext } from '@shared/context'
 import type { LaunchMode } from '@shared/types'
-import { psQuote } from '@shared/quoting'
+import { POWERSHELL, type ShellDialect } from '../dialect'
 import {
   SECRET_ENV,
   SECRET_HEADER,
@@ -42,15 +42,15 @@ function handler(port: number, suffix: string): unknown {
 
 /**
  * Claude Code runs only command hooks for SessionStart, so this one forwards the hook's JSON
- * (stdin) to the hook server with curl.exe, which ships with Windows. PowerShell is named
- * explicitly because the default shell depends on whether Git Bash is installed. It prints
- * nothing, so nothing is added to the session's context. Compaction is left out: it can happen
- * mid-turn, and SessionStart means Idle.
+ * (stdin) to the hook server with curl, which ships with Windows and macOS. On Windows
+ * PowerShell is named explicitly because the default shell depends on whether Git Bash is
+ * installed. It prints nothing, so nothing is added to the session's context. Compaction is
+ * left out: it can happen mid-turn, and SessionStart means Idle.
  */
-function sessionStartGroup(port: number): unknown {
+function sessionStartGroup(port: number, d: ShellDialect): unknown {
   const headers = [
-    `${SESSION_HEADER}: $env:${SESSION_ENV}`,
-    `${SECRET_HEADER}: $env:${SECRET_ENV}`,
+    `${SESSION_HEADER}: ${d.envVar(SESSION_ENV)}`,
+    `${SECRET_HEADER}: ${d.envVar(SECRET_ENV)}`,
     'Content-Type: application/json'
   ]
     .map((h) => `-H "${h}"`)
@@ -60,9 +60,9 @@ function sessionStartGroup(port: number): unknown {
     hooks: [
       {
         type: 'command',
-        shell: 'powershell',
+        ...(d.hookShell ? { shell: d.hookShell } : {}),
         timeout: 5,
-        command: `$input | curl.exe -s -m 3 -o NUL -X POST ${headers} --data-binary '@-' http://127.0.0.1:${port}/hook/SessionStart`
+        command: `${d.stdinPipe}${d.curl} -s -m 3 -o ${d.devNull} -X POST ${headers} --data-binary '@-' http://127.0.0.1:${port}/hook/SessionStart`
       }
     ]
   }
@@ -70,7 +70,8 @@ function sessionStartGroup(port: number): unknown {
 
 export function buildHookSettings(
   port: number,
-  userHooks: Record<string, unknown[]> = {}
+  userHooks: Record<string, unknown[]> = {},
+  dialect: ShellDialect = POWERSHELL
 ): { hooks: Record<string, unknown[]> } {
   const app: Record<string, unknown[]> = {}
   for (const e of PLAIN_EVENTS) app[e] = [{ hooks: [handler(port, e)] }]
@@ -79,7 +80,7 @@ export function buildHookSettings(
     matcher: t,
     hooks: [handler(port, `Notification/${t}`)]
   }))
-  app.SessionStart = [sessionStartGroup(port)]
+  app.SessionStart = [sessionStartGroup(port, dialect)]
 
   const hooks: Record<string, unknown[]> = {}
   for (const [event, groups] of Object.entries(userHooks)) hooks[event] = [...groups]
@@ -114,40 +115,54 @@ export function curlCanRelay(versionOutput: string): boolean {
 
 /**
  * Claude Code gives its status line command the session's real context figures, and nothing else
- * states the window size. So sessions get this status line: curl.exe posts the input to the hook
+ * states the window size. So sessions get this status line: curl posts the input to the hook
  * server, which replies with the same input, and that is piped into the status line command the
- * user configured. Their bar looks the same; the app learns the figures. Claude Code runs it in
- * Git Bash or PowerShell depending on the machine, so the command is written to mean the same in
- * both: curl reads the two variables itself, and the user's command runs as they wrote it.
+ * user configured. Their bar looks the same; the app learns the figures. On Windows Claude Code
+ * runs it in Git Bash or PowerShell depending on the machine, so the command is written to mean
+ * the same in both: curl reads the two variables itself (which needs curl 8.3, see
+ * curlCanRelay), and the user's command runs as they wrote it. Where there is one shell, the
+ * shell fills the variables in and any curl will do.
  */
-export function buildStatusLine(port: number, user: StatusLine | null): StatusLine {
+export function buildStatusLine(
+  port: number,
+  user: StatusLine | null,
+  d: ShellDialect = POWERSHELL
+): StatusLine {
   const headers = [
     [SESSION_HEADER, SESSION_ENV],
     [SECRET_HEADER, SECRET_ENV]
   ]
-    .map(([header, env]) => `--variable %${env} --expand-header "${header}: {{${env}}}"`)
+    .map(([header, env]) =>
+      d.oneShell
+        ? `-H "${header}: ${d.envVar(env)}"`
+        : `--variable %${env} --expand-header "${header}: {{${env}}}"`
+    )
     .join(' ')
-  const relay = `curl.exe -s -m 2 -X POST ${headers} -H "Content-Type: application/json" -T - http://127.0.0.1:${port}/${STATUS_ROUTE}`
+  const relay = `${d.curl} -s -m 2 -X POST ${headers} -H "Content-Type: application/json" -T - http://127.0.0.1:${port}/${STATUS_ROUTE}`
   return user
     ? { ...user, command: `${relay} | ${user.command}` }
-    : { type: 'command', command: `${relay} -o NUL` }
+    : { type: 'command', command: `${relay} -o ${d.devNull}` }
 }
 
 /**
  * `userStatusLine` turns the status line relay on: it is asked for the user's own status line
- * each time a session starts, so a change to it applies to the next session.
+ * each time a session starts, so a change to it applies to the next session. `dialect` is the
+ * shell the sessions and their hook commands run in.
  */
 export function createClaudeAdapter(
-  opts: { userStatusLine?: () => StatusLine | null } = {}
+  opts: { userStatusLine?: () => StatusLine | null; dialect?: ShellDialect } = {}
 ): AgentAdapter {
+  const d = opts.dialect ?? POWERSHELL
   let settingsPath: string | null = null
   let port = 0
   let written = ''
   const write = (): void => {
     if (!settingsPath) return
     const settings = {
-      ...buildHookSettings(port),
-      ...(opts.userStatusLine ? { statusLine: buildStatusLine(port, opts.userStatusLine()) } : {})
+      ...buildHookSettings(port, {}, d),
+      ...(opts.userStatusLine
+        ? { statusLine: buildStatusLine(port, opts.userStatusLine(), d) }
+        : {})
     }
     const text = JSON.stringify(settings, null, 2)
     if (text === written) return
@@ -167,8 +182,8 @@ export function createClaudeAdapter(
     command(mode: LaunchMode, conversationId?: string) {
       if (!settingsPath) throw new Error('ClaudeAdapter.command() called before prepare()')
       write()
-      const base = `claude --settings ${psQuote(settingsPath)}`
-      if (conversationId) return `${base} --resume ${psQuote(conversationId)}`
+      const base = `claude --settings ${d.quote(settingsPath)}`
+      if (conversationId) return `${base} --resume ${d.quote(conversationId)}`
       if (mode === 'continue') return `${base} --continue`
       if (mode === 'resume') return `${base} --resume`
       return base

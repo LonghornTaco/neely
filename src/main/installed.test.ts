@@ -9,8 +9,15 @@ describe('installedAgents', () => {
 
   it('lists the agents whose program is on PATH, as a program or a shim', () => {
     expect(
-      installedAgents('x', have('claude.exe', 'codex.cmd', 'hermes.ps1', 'other.exe'))
+      installedAgents('x', have('claude.exe', 'codex.cmd', 'hermes.ps1', 'other.exe'), 'win32')
     ).toEqual(['claude', 'codex', 'hermes'])
+  })
+
+  it('looks for the plain program name where programs have no extension', () => {
+    expect(installedAgents('x', have('claude', 'codex.cmd', 'grok'), 'darwin')).toEqual([
+      'claude',
+      'grok'
+    ])
   })
 
   it('is empty when none is', () => {
