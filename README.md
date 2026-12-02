@@ -237,9 +237,21 @@ Each tile and the focus header show how full the session's context window is, fo
   ignored. The file is only read, and only if it is a `.jsonl` inside Claude's data folder.
 - It refreshes about 0.3 s after a session starts or is resumed, after a tool call and at the end
   of a turn. A brand new session shows nothing until its first reply.
-- The percentage is an estimate. Transcripts do not record the window size, so the app assumes
-  200k tokens unless the model is known to run with a 1M window, its name carries `[1m]`, or the
-  usage is already above 200k. See `src/shared/context.ts`.
+- The window size comes from Claude Code's status line. Claude Code hands its status line
+  command the session's real figures (window size and latest usage), and nothing else states the
+  window. So the app's sessions get a status line of the app's own: `curl.exe` posts that input
+  to the hook server, which replies with the same input, and the reply is piped into the status
+  line command from your `~/.claude/settings.json`. Your bar looks the same, and the tile shows
+  the same percentage it does. Nothing is written to your settings, and sessions started outside
+  the app are not affected.
+- Limits of that: a status line set in a project's own settings is replaced by this one in the
+  app's sessions (only the user-level one is passed on); only the first command of a compound
+  status line (`a && b`) receives the input; a change to your status line applies to sessions
+  started after it; and it needs curl 8.3 or later, which current Windows ships.
+- Until the first status line update, and without the relay, the percentage is an estimate:
+  transcripts do not record the window size, so the app assumes 200k tokens unless the model is
+  known to run with a 1M window, its name carries `[1m]`, or the usage is already above 200k.
+  See `src/shared/context.ts`.
 
 ## Git branch
 
@@ -272,6 +284,24 @@ lists that folder after a `SubagentStart` or `SubagentStop` hook, a tool call or
 turn, and every 2 s while a subagent is running. Only subagents started after the app launched
 the session are listed, so resuming an old session does not bring back its earlier ones. The
 files are only read. See `src/shared/subagents.ts` and `src/main/subagents.ts`.
+
+### Background shells
+
+A command a Claude Code session leaves running in the background (what its status bar counts as
+"1 shell") is listed with the session's subagents, as a child of type `shell`. Its tile shows the
+command's description, whether it is still running and for how long. Clicking it shows the
+command and the end of its output (the last 32 KB), refreshed while it runs. The count on a tile
+includes shells; hovering it says how many of each.
+
+Where it comes from: the session's transcript. A command's result line carries a
+`backgroundTaskId` when the command was put in the background, and a task notification with the
+same id (or Claude stopping it) marks its end. The app reads only what the transcript has gained
+since its last look, at the same moments it looks for subagents. The output is read from the
+file Claude Code writes it to, and only if that is `<id>.output` in a `tasks` folder under
+Claude Code's temp folder. Limits: only shells started after the app launched the session are
+listed; shells started by a subagent are not; and a shell that Claude Code never reports as
+ended stays "running" until the session ends. See `src/shared/shells.ts` and
+`src/main/shells.ts`.
 
 ## Closing a session
 

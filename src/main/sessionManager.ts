@@ -1,7 +1,9 @@
 import { randomUUID } from 'crypto'
-import type { ContextUsage } from '@shared/context'
+import type { ContextUsage, StatusReport } from '@shared/context'
+import type { ShellTail } from './shells'
 import { sameGit, type GitInfo } from '@shared/git'
 import { arrange } from '@shared/order'
+import { shellKids, type ShellRecord } from '@shared/shells'
 import { sameSubagents, type SubagentInfo, type TranscriptEntry } from '@shared/subagents'
 import { conversationIdOf, type SavedSession } from '@shared/settings'
 import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
@@ -75,6 +77,17 @@ export interface SessionManagerDeps {
   listSubagents?(transcriptPath: string, since: number): Promise<SubagentInfo[]>
   /** Reads one subagent's transcript for the read-only view. */
   readSubagentTranscript?(transcriptPath: string, agentId: string): Promise<TranscriptEntry[]>
+  /**
+   * Reads what a transcript has gained since `prev` and returns the background shells found so
+   * far (started at or after `since`); omitted means shells are not tracked.
+   */
+  readShells?(
+    transcriptPath: string,
+    prev: ShellTail | undefined,
+    since: number
+  ): Promise<ShellTail>
+  /** Reads a background shell's command and output for the read-only view. */
+  readShellOutput?(shell: ShellRecord): Promise<TranscriptEntry[]>
   /** Reads the git state of a folder (null: not a repository); omitted means git is not shown. */
   readGit?(dirPath: string): Promise<GitInfo | null>
   /** Called with the sessions to reopen next time, whenever that list changes. */
@@ -93,11 +106,19 @@ interface Session {
   /** When the app started it: older subagents belong to earlier runs of a resumed session. */
   launchedAt: number
   transcriptPath?: string
+  /** The context window size its status line reported: exact, where a transcript only allows a guess. */
+  window?: number
   /** The Claude conversation it is in, once known: what a restore resumes. */
   conversationId?: string
   refreshTimer?: ReturnType<typeof setTimeout>
   subagentsReadAt: number
   gitReadAt: number
+  /** Its subagents as last listed; shown together with its background shells. */
+  agentKids?: SubagentInfo[]
+  /** How far its transcript has been read for background shells, and what was found. */
+  shellTail?: ShellTail
+  /** A read for shells is under way: the next one waits for the next hook or tick. */
+  shellsReading?: boolean
 }
 
 export class SessionManager {
@@ -219,6 +240,8 @@ export class SessionManager {
     if (e.transcriptPath && e.transcriptPath !== s.transcriptPath) {
       // A different conversation (/clear, /resume): the old figures no longer apply.
       s.transcriptPath = e.transcriptPath
+      s.agentKids = undefined
+      s.shellTail = undefined
       const conversationId = conversationIdOf(e.transcriptPath)
       if (conversationId && conversationId !== s.conversationId) {
         s.conversationId = conversationId
@@ -232,12 +255,37 @@ export class SessionManager {
     if (REFRESH_HOOKS.has(e.name)) this.scheduleRefresh(s)
   }
 
+  /** The session's status line input arrived: it states the window size and the latest usage. */
+  handleStatus(sessionId: SessionId, r: StatusReport): void {
+    const s = this.live(sessionId)
+    if (!s) return
+    s.window = r.window
+    const prev = s.info.context
+    // Before the first reply there is no usage yet: keep what the transcript gave, re-measured.
+    const next = r.tokens > 0 ? { tokens: r.tokens, model: r.model, window: r.window } : prev
+    if (next) this.setContext(s, { ...next, window: r.window })
+  }
+
+  private setContext(s: Session, usage: ContextUsage): void {
+    const prev = s.info.context
+    if (
+      prev &&
+      prev.tokens === usage.tokens &&
+      prev.model === usage.model &&
+      prev.window === usage.window
+    )
+      return
+    s.info = { ...s.info, context: usage }
+    this.deps.emitUpdated({ ...s.info })
+  }
+
   /** One pending read per session: a burst of hooks reads the files once. */
   private scheduleRefresh(s: Session): void {
     clearTimeout(s.refreshTimer)
     s.refreshTimer = setTimeout(() => {
       void this.refreshContext(s)
       void this.refreshSubagents(s)
+      void this.refreshShells(s)
       void this.refreshGit(s)
     }, CONTEXT_READ_DELAY_MS)
   }
@@ -264,6 +312,33 @@ export class SessionManager {
     s.subagentsReadAt = this.deps.now()
     const kids = await listSubagents(from, s.launchedAt).catch(() => null)
     if (!kids || this.sessions.get(s.info.id) !== s || s.transcriptPath !== from) return
+    s.agentKids = kids
+    this.publishKids(s)
+  }
+
+  private async refreshShells(s: Session): Promise<void> {
+    const { readShells } = this.deps
+    if (!readShells || !s.transcriptPath || s.shellsReading) return
+    const from = s.transcriptPath
+    s.shellsReading = true
+    try {
+      const tail = await readShells(from, s.shellTail, s.launchedAt)
+      if (this.sessions.get(s.info.id) !== s || s.transcriptPath !== from) return
+      s.shellTail = tail
+      this.publishKids(s)
+    } catch {
+      // nothing new is known
+    } finally {
+      s.shellsReading = false
+    }
+  }
+
+  /** A session's children are its subagents and its background shells, oldest first. */
+  private publishKids(s: Session): void {
+    if (s.info.ended) return
+    const kids = [...(s.agentKids ?? []), ...(s.shellTail ? shellKids(s.shellTail.scan) : [])].sort(
+      (a, b) => a.startedAt - b.startedAt
+    )
     if (sameSubagents(s.info.subagents, kids)) return
     s.info = { ...s.info, subagents: kids }
     this.deps.emitUpdated({ ...s.info })
@@ -272,9 +347,14 @@ export class SessionManager {
   /** The read-only transcript of one of a session's subagents; empty if unknown. */
   async subagentTranscript(id: SessionId, agentId: string): Promise<TranscriptEntry[]> {
     const s = this.sessions.get(id)
-    const { readSubagentTranscript } = this.deps
-    if (!s?.transcriptPath || !readSubagentTranscript) return []
-    if (!s.info.subagents?.some((k) => k.id === agentId)) return []
+    const { readSubagentTranscript, readShellOutput } = this.deps
+    const kid = s?.info.subagents?.find((k) => k.id === agentId)
+    if (!s || !kid) return []
+    if (kid.kind === 'shell') {
+      const shell = s.shellTail?.scan.shells.get(agentId)
+      return shell && readShellOutput ? readShellOutput(shell).catch(() => []) : []
+    }
+    if (!s.transcriptPath || !readSubagentTranscript) return []
     return readSubagentTranscript(s.transcriptPath, agentId).catch(() => [])
   }
 
@@ -283,16 +363,7 @@ export class SessionManager {
     if (!readContext || !s.transcriptPath) return
     const usage = await readContext(s.transcriptPath, s.adapter).catch(() => null)
     if (!usage || this.sessions.get(s.info.id) !== s || s.info.ended) return
-    const prev = s.info.context
-    if (
-      prev &&
-      prev.tokens === usage.tokens &&
-      prev.model === usage.model &&
-      prev.window === usage.window
-    )
-      return
-    s.info = { ...s.info, context: usage }
-    this.deps.emitUpdated({ ...s.info })
+    this.setContext(s, usage.window || !s.window ? usage : { ...usage, window: s.window })
   }
 
   write(id: SessionId, data: string): void {
@@ -317,7 +388,10 @@ export class SessionManager {
       if (s.info.ended) continue
       this.apply(s, { type: 'tick', at })
       const running = s.info.subagents?.some((k) => k.status === 'working')
-      if (running && at - s.subagentsReadAt >= SUBAGENT_POLL_MS) void this.refreshSubagents(s)
+      if (running && at - s.subagentsReadAt >= SUBAGENT_POLL_MS) {
+        void this.refreshSubagents(s)
+        void this.refreshShells(s)
+      }
       if (at - s.gitReadAt >= GIT_POLL_MS) void this.refreshGit(s)
     }
   }

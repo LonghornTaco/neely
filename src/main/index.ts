@@ -1,5 +1,6 @@
 import { app, shell, BrowserWindow, dialog, Menu, Notification, Tray } from 'electron'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
+import { execFileSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import { join } from 'path'
@@ -9,7 +10,7 @@ import { IPC } from '@shared/types'
 import { overallStatus } from '@shared/statusColors'
 import type { Status } from '@shared/types'
 import { statusIcon } from './appIcons'
-import { createClaudeAdapter } from './adapters/claude'
+import { createClaudeAdapter, curlCanRelay, readUserStatusLine } from './adapters/claude'
 import { createCodexAdapter } from './adapters/codex'
 import { createPlainAdapters } from './adapters/plain'
 import { confirmBusy, registerConfirmReplies } from './dialogs'
@@ -23,6 +24,7 @@ import { createPtyFactory, killProcessTree } from './pty'
 import { SessionManager } from './sessionManager'
 import { isAllowedTranscriptPath, readLatestContext } from './transcript'
 import { listSubagents, readSubagentTranscript } from './subagents'
+import { readShellOutput, readShells } from './shells'
 import { isDevToolsToggle } from './shortcuts'
 import { settleWithin, SHUTDOWN_TIMEOUT_MS } from './shutdown'
 import { sessionBaseEnv } from './sessionEnv'
@@ -224,10 +226,36 @@ function createWindow(): BrowserWindow {
   return win
 }
 
+/** Whether this machine's curl.exe can do the status line relay (see buildStatusLine). */
+function curlRelays(): boolean {
+  try {
+    return curlCanRelay(
+      execFileSync('curl.exe', ['--version'], {
+        encoding: 'utf8',
+        timeout: 3000,
+        windowsHide: true
+      })
+    )
+  } catch {
+    return false
+  }
+}
+
 async function startBackend(): Promise<void> {
   const secret = randomBytes(32).toString('hex')
-  const adapters = [createClaudeAdapter(), createCodexAdapter(), ...createPlainAdapters()]
-  const server = await startHookServer({ secret, onEvent: (e) => manager?.handleHook(e) })
+  const claudeDir = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')
+  const adapters = [
+    createClaudeAdapter(
+      curlRelays() ? { userStatusLine: () => readUserStatusLine(claudeDir) } : {}
+    ),
+    createCodexAdapter(),
+    ...createPlainAdapters()
+  ]
+  const server = await startHookServer({
+    secret,
+    onEvent: (e) => manager?.handleHook(e),
+    onStatus: (id, report) => manager?.handleStatus(id, report)
+  })
   hookServer = server
   const dataDir = app.getPath('userData')
   fs.mkdirSync(dataDir, { recursive: true })
@@ -268,6 +296,12 @@ async function startBackend(): Promise<void> {
       transcriptAllowed(p) ? listSubagents(p, since) : Promise.resolve([]),
     readSubagentTranscript: (p, agentId) =>
       transcriptAllowed(p) ? readSubagentTranscript(p, agentId) : Promise.resolve([]),
+    readShells: (p, prev, since) =>
+      transcriptAllowed(p)
+        ? readShells(p, prev, since, Date.now())
+        : Promise.reject(new Error('transcript outside the allowed folders')),
+    // Claude Code keeps a shell's output under its own folder in the temp folder
+    readShellOutput: (shell) => readShellOutput(shell, [join(tmpdir(), 'claude')]),
     readGit: readGitInfo,
     onSavedChanged: (sessions) => saveSavedSessions(dataDir, sessions)
   })

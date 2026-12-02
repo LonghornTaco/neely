@@ -1,5 +1,12 @@
-/** A subagent started by a session: a read-only child. It only takes instructions from its parent. */
+/**
+ * A read-only child of a session: a subagent it started, or a command it left running in the
+ * background (a shell). It only takes instructions from its parent.
+ */
 export interface SubagentInfo {
+  /** Set for a background shell; a subagent has none. */
+  kind?: 'shell'
+  /** A shell only: how it ended ("completed", "failed", "stopped", ...). */
+  result?: string
   /** Claude Code's agent id, as in the transcript file name `agent-<id>.jsonl`. */
   id: string
   /** Agent type, for example "Explore" or "general-purpose". */
@@ -71,7 +78,8 @@ function toolEntry(name: string, input: Record<string, unknown>): TranscriptEntr
   return { kind, text: clip(detail ? `${name}: ${detail}` : name) }
 }
 
-function resultText(content: unknown): string {
+/** The text of a tool result, whether it is a string or a list of text blocks. */
+export function resultText(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   return content
@@ -149,7 +157,24 @@ export function sameSubagents(a: SubagentInfo[] | undefined, b: SubagentInfo[]):
         k.endedAt === b[i].endedAt &&
         k.startedAt === b[i].startedAt &&
         k.description === b[i].description &&
+        k.kind === b[i].kind &&
+        k.result === b[i].result &&
         k.type === b[i].type
     )
   )
+}
+
+/** What to call a child in a sentence. */
+export function kidNoun(kid: SubagentInfo): string {
+  return kid.kind === 'shell' ? 'shell' : 'subagent'
+}
+
+/** "2 subagents", "1 shell", "2 subagents, 1 shell": a session's children, counted by kind. */
+export function kidsLabel(kids: SubagentInfo[]): string {
+  const shells = kids.filter((k) => k.kind === 'shell').length
+  const agents = kids.length - shells
+  const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
+  return [agents > 0 ? count(agents, 'subagent') : '', shells > 0 ? count(shells, 'shell') : '']
+    .filter(Boolean)
+    .join(', ')
 }

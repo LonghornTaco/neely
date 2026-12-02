@@ -1,3 +1,5 @@
+import type { ShellRecord } from '@shared/shells'
+import type { ShellTail } from './shells'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   CONTEXT_READ_DELAY_MS,
@@ -422,6 +424,37 @@ describe('SessionManager', () => {
       }
     })
 
+    it('takes the window size and usage from the status line', () => {
+      const { id } = c.m.launch(dir, 'new', 80, 24)
+      c.m.handleStatus(id, { window: 1_000_000, tokens: 0, model: 'm' })
+      expect(c.m.list()[0].context).toBeUndefined()
+      const before = c.updates.length
+      c.m.handleStatus(id, { window: 1_000_000, tokens: 189_145, model: 'm' })
+      c.m.handleStatus(id, { window: 1_000_000, tokens: 189_145, model: 'm' })
+      expect(c.m.list()[0].context).toEqual({ tokens: 189_145, model: 'm', window: 1_000_000 })
+      expect(c.updates.length).toBe(before + 1)
+      c.m.handleStatus('nope', { window: 1, tokens: 1, model: 'm' })
+    })
+
+    it('measures transcript usage against the window the status line reported', async () => {
+      vi.useFakeTimers()
+      try {
+        const x = withContext(async () => usage)
+        const { id } = x.m.launch(dir, 'new', 80, 24)
+        x.m.handleHook({ sessionId: id, name: 'Stop', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.m.list()[0].context).toEqual(usage)
+        // the window arrives before any new usage: what is shown is re-measured
+        x.m.handleStatus(id, { window: 1_000_000, tokens: 0, model: '' })
+        expect(x.m.list()[0].context).toEqual({ ...usage, window: 1_000_000 })
+        x.m.handleHook({ sessionId: id, name: 'Stop' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.m.list()[0].context).toEqual({ ...usage, window: 1_000_000 })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('does not emit again when unchanged, and keeps the usage through status changes', async () => {
       vi.useFakeTimers()
       try {
@@ -575,6 +608,74 @@ describe('SessionManager', () => {
         expect(x.m.list()[0].subagents).toEqual([kid('working')])
         x.ptys[0].exitCb()
         expect(x.m.list()[0].subagents).toMatchObject([{ id: 'k1', status: 'finished' }])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
+  describe('background shells', () => {
+    const record = (status: 'working' | 'finished'): ShellRecord => ({
+      id: 'bshell001',
+      command: 'npm test',
+      description: 'Run the tests',
+      status,
+      startedAt: 1500,
+      ...(status === 'finished' ? { endedAt: 2500, result: 'completed' } : {})
+    })
+    const agent = { id: 'k1', type: 'Explore', description: 'Find', status: 'working' as const, startedAt: 1000 }
+
+    it('lists shells with the subagents, reads on from where it was, and shows their output', async () => {
+      vi.useFakeTimers()
+      try {
+        const c2 = setup()
+        let status: 'working' | 'finished' = 'working'
+        const readShells = vi.fn(
+          async (file: string, prev: ShellTail | undefined, _since: number): Promise<ShellTail> => ({
+            file,
+            offset: (prev?.offset ?? 0) + 1,
+            carry: Buffer.alloc(0),
+            scan: { pending: new Map(), shells: new Map([['bshell001', record(status)]]) }
+          })
+        )
+        const readShellOutput = vi.fn(async (_s: ShellRecord) => [{ kind: 'out' as const, text: 'ok' }])
+        const m = new SessionManager({
+          ...c2.deps,
+          listSubagents: async () => [agent],
+          readSubagentTranscript: async () => [{ kind: 'task' as const, text: 'Find' }],
+          readShells,
+          readShellOutput
+        })
+        const { id } = m.launch(dir, 'new', 80, 24)
+        m.handleHook({ sessionId: id, name: 'PostToolUse', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(readShells).toHaveBeenCalledWith('T.jsonl', undefined, 1000)
+        expect(m.list()[0].subagents).toEqual([
+          agent,
+          {
+            id: 'bshell001',
+            kind: 'shell',
+            type: 'shell',
+            description: 'Run the tests',
+            status: 'working',
+            startedAt: 1500
+          }
+        ])
+        expect(await m.subagentTranscript(id, 'bshell001')).toEqual([{ kind: 'out', text: 'ok' }])
+        expect(readShellOutput).toHaveBeenCalledWith(record('working'))
+        expect(await m.subagentTranscript(id, 'k1')).toEqual([{ kind: 'task', text: 'Find' }])
+
+        status = 'finished'
+        m.handleHook({ sessionId: id, name: 'Stop' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(readShells.mock.calls[1][1]?.offset).toBe(1)
+        expect(m.list()[0].subagents?.[1]).toMatchObject({ status: 'finished', result: 'completed' })
+
+        // another conversation: what was found no longer applies
+        m.handleHook({ sessionId: id, name: 'SessionStart', transcriptPath: 'new.jsonl' })
+        expect(m.list()[0].subagents).toBeUndefined()
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(readShells).toHaveBeenLastCalledWith('new.jsonl', undefined, 1000)
       } finally {
         vi.useRealTimers()
       }

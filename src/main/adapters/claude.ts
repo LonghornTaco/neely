@@ -4,7 +4,14 @@ import { agentLabel } from '@shared/agents'
 import { latestContext } from '@shared/context'
 import type { LaunchMode } from '@shared/types'
 import { psQuote } from '@shared/quoting'
-import { SECRET_ENV, SECRET_HEADER, SESSION_ENV, SESSION_HEADER, type AgentAdapter } from './types'
+import {
+  SECRET_ENV,
+  SECRET_HEADER,
+  SESSION_ENV,
+  SESSION_HEADER,
+  STATUS_ROUTE,
+  type AgentAdapter
+} from './types'
 
 const SETTINGS_FILE = 'claude-hooks.json'
 const PLAIN_EVENTS = [
@@ -81,20 +88,85 @@ export function buildHookSettings(
   return { hooks }
 }
 
-export function createClaudeAdapter(): AgentAdapter {
+/** A status line as Claude Code settings describe it: a command, plus options such as padding. */
+export type StatusLine = { type: 'command'; command: string } & Record<string, unknown>
+
+/** The status line command the user configured in their own Claude Code settings, if any. */
+export function readUserStatusLine(configDir: string): StatusLine | null {
+  try {
+    const settings: unknown = JSON.parse(
+      fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8')
+    )
+    const line = (settings as { statusLine?: Record<string, unknown> } | null)?.statusLine
+    if (line?.type !== 'command' || typeof line.command !== 'string' || !line.command.trim())
+      return null
+    return line as StatusLine
+  } catch {
+    return null
+  }
+}
+
+/** curl fills a header from an environment variable since 8.3; the relay below depends on it. */
+export function curlCanRelay(versionOutput: string): boolean {
+  const m = /^curl (\d+)\.(\d+)/.exec(versionOutput)
+  return !!m && (Number(m[1]) > 8 || (Number(m[1]) === 8 && Number(m[2]) >= 3))
+}
+
+/**
+ * Claude Code gives its status line command the session's real context figures, and nothing else
+ * states the window size. So sessions get this status line: curl.exe posts the input to the hook
+ * server, which replies with the same input, and that is piped into the status line command the
+ * user configured. Their bar looks the same; the app learns the figures. Claude Code runs it in
+ * Git Bash or PowerShell depending on the machine, so the command is written to mean the same in
+ * both: curl reads the two variables itself, and the user's command runs as they wrote it.
+ */
+export function buildStatusLine(port: number, user: StatusLine | null): StatusLine {
+  const headers = [
+    [SESSION_HEADER, SESSION_ENV],
+    [SECRET_HEADER, SECRET_ENV]
+  ]
+    .map(([header, env]) => `--variable %${env} --expand-header "${header}: {{${env}}}"`)
+    .join(' ')
+  const relay = `curl.exe -s -m 2 -X POST ${headers} -H "Content-Type: application/json" -T - http://127.0.0.1:${port}/${STATUS_ROUTE}`
+  return user
+    ? { ...user, command: `${relay} | ${user.command}` }
+    : { type: 'command', command: `${relay} -o NUL` }
+}
+
+/**
+ * `userStatusLine` turns the status line relay on: it is asked for the user's own status line
+ * each time a session starts, so a change to it applies to the next session.
+ */
+export function createClaudeAdapter(
+  opts: { userStatusLine?: () => StatusLine | null } = {}
+): AgentAdapter {
   let settingsPath: string | null = null
+  let port = 0
+  let written = ''
+  const write = (): void => {
+    if (!settingsPath) return
+    const settings = {
+      ...buildHookSettings(port),
+      ...(opts.userStatusLine ? { statusLine: buildStatusLine(port, opts.userStatusLine()) } : {})
+    }
+    const text = JSON.stringify(settings, null, 2)
+    if (text === written) return
+    fs.writeFileSync(settingsPath, text)
+    written = text
+  }
   return {
     id: 'claude',
     label: agentLabel('claude'),
     reportsStatus: true,
-    prepare({ dataDir, port }) {
-      fs.mkdirSync(dataDir, { recursive: true })
-      const file = path.join(dataDir, SETTINGS_FILE)
-      fs.writeFileSync(file, JSON.stringify(buildHookSettings(port), null, 2))
-      settingsPath = file
+    prepare(ctx) {
+      fs.mkdirSync(ctx.dataDir, { recursive: true })
+      settingsPath = path.join(ctx.dataDir, SETTINGS_FILE)
+      port = ctx.port
+      write()
     },
     command(mode: LaunchMode, conversationId?: string) {
       if (!settingsPath) throw new Error('ClaudeAdapter.command() called before prepare()')
+      write()
       const base = `claude --settings ${psQuote(settingsPath)}`
       if (conversationId) return `${base} --resume ${psQuote(conversationId)}`
       if (mode === 'continue') return `${base} --continue`

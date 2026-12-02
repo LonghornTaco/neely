@@ -1,4 +1,5 @@
 import { activeId, targetId, type LayoutAction } from '@shared/layout'
+import { kidsLabel } from '@shared/subagents'
 import { HEADER_H, HEADER_TOP } from '../geometry'
 import { statusLook } from '../theme'
 import { useStore } from '../store'
@@ -105,10 +106,7 @@ export function FocusHeader(): React.JSX.Element {
             {current.git && <GitLine git={current.git} />}
             <ContextMeter usage={current.context} />
             {!!current.subagents?.length && (
-              <span className="focus-kids">
-                {current.subagents.length}{' '}
-                {current.subagents.length === 1 ? 'subagent' : 'subagents'}
-              </span>
+              <span className="focus-kids">{kidsLabel(current.subagents)}</span>
             )}
           </>
         )}

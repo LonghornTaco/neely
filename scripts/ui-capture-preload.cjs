@@ -17,7 +17,11 @@ const SUBAGENTS = {
     kid('k2', 'test-runner', 'Run the order service tests', 'working', 61e3),
     kid('k3', 'code-reviewer', 'Review the migration diff', 'working', 22e3)
   ],
-  2: [kid('k4', 'Plan', 'Design the staging queue layout', 'working', 40e3)],
+  2: [
+    kid('k4', 'Plan', 'Design the staging queue layout', 'working', 40e3),
+    // a command left running in the background is listed with the subagents
+    { ...kid('bshell001', 'shell', 'Run every check file', 'working', 30e3), kind: 'shell' }
+  ],
   3: [
     kid('k5', 'Explore', 'List pages that mention v2', 'finished', 9 * 60e3, 60e3),
     kid('k6', 'general-purpose', 'Rewrite the install guide', 'finished', 8 * 60e3, 3 * 60e3)

@@ -9,6 +9,7 @@ import { AgentIcon } from './AgentIcon'
 import { CloseButton } from './CloseButton'
 import { ContextMeter } from './ContextMeter'
 import { GitLine } from './GitLine'
+import { kidsLabel } from '@shared/subagents'
 import { KidsIcon } from './KidsIcon'
 
 export function StatusDot({ color, pulse }: { color: string; pulse?: boolean }): React.JSX.Element {
@@ -192,7 +193,7 @@ export function Tile({
         <button
           type="button"
           className="tile-hit"
-          aria-label={`${info.dirName}, ${info.agentLabel}, ${look.label}${kids.length > 0 ? `, ${kids.length} ${kids.length === 1 ? 'subagent' : 'subagents'}` : ''}`}
+          aria-label={`${info.dirName}, ${info.agentLabel}, ${look.label}${kids.length > 0 ? `, ${kidsLabel(kids)}` : ''}`}
           title="Click to open, drag to reorder"
           onClick={() => dispatchLayout({ type: 'pick', id })}
           onPointerDown={(e) => onGrab(id, e)}
@@ -215,7 +216,8 @@ export function Tile({
           className={familyOpen ? 'tile-kids on' : 'tile-kids'}
           style={{ bottom: footer + 8 }}
           aria-expanded={familyOpen}
-          aria-label={`${familyOpen ? 'Hide' : 'Show'} ${kids.length} ${kids.length === 1 ? 'subagent' : 'subagents'} of ${info.dirName}`}
+          title={kidsLabel(kids)}
+          aria-label={`${familyOpen ? 'Hide' : 'Show'} ${kidsLabel(kids)} of ${info.dirName}`}
           onClick={() => toggleFamily(id)}
         >
           <KidsIcon />

@@ -4,7 +4,8 @@ import {
   contextWindowFor,
   extractTranscriptPath,
   formatTokens,
-  latestContext
+  latestContext,
+  parseStatusLine
 } from './context'
 
 const reply = (usage: object, extra: object = {}): string =>
@@ -111,5 +112,39 @@ describe('extractTranscriptPath', () => {
     expect(extractTranscriptPath('{"transcript_path":""}')).toBeUndefined()
     expect(extractTranscriptPath('{"transcript_path":12}')).toBeUndefined()
     expect(extractTranscriptPath('')).toBeUndefined()
+  })
+})
+
+describe('parseStatusLine', () => {
+  const input = {
+    model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' },
+    context_window: {
+      context_window_size: 1_000_000,
+      current_usage: {
+        input_tokens: 2,
+        output_tokens: 870,
+        cache_creation_input_tokens: 1697,
+        cache_read_input_tokens: 187_446
+      },
+      used_percentage: 19
+    }
+  }
+
+  it('reads the window size and the input-side tokens of the latest reply', () => {
+    const r = parseStatusLine(input)
+    expect(r).toEqual({ window: 1_000_000, tokens: 189_145, model: 'claude-opus-5-5' })
+    expect(contextPercent(r!)).toBe(19)
+  })
+
+  it('reports the window with no tokens before the first reply', () => {
+    const fresh = { context_window: { context_window_size: 200_000, current_usage: null } }
+    expect(parseStatusLine(fresh)).toEqual({ window: 200_000, tokens: 0, model: '' })
+  })
+
+  it('is null without a window size', () => {
+    expect(parseStatusLine(null)).toBeNull()
+    expect(parseStatusLine('x')).toBeNull()
+    expect(parseStatusLine({ model: { id: 'm' } })).toBeNull()
+    expect(parseStatusLine({ context_window: { context_window_size: 'big' } })).toBeNull()
   })
 })

@@ -1,10 +1,13 @@
 import crypto from 'crypto'
 import http from 'http'
 import type { AddressInfo } from 'net'
-import { extractTranscriptPath } from '@shared/context'
-import { SECRET_HEADER, SESSION_HEADER } from './adapters/types'
+import { extractTranscriptPath, parseStatusLine, type StatusReport } from '@shared/context'
+import { SECRET_HEADER, SESSION_HEADER, STATUS_ROUTE } from './adapters/types'
 
-/** Only the start of a hook body is kept: enough to find transcript_path, never the tool input. */
+/**
+ * Only the start of a body is kept: enough to find a hook's transcript_path, never its tool
+ * input, and many times the size of a status line input (about 1 KB).
+ */
 const BODY_KEEP = 64 * 1024
 
 export interface HookEvent {
@@ -27,9 +30,25 @@ function header(req: http.IncomingMessage, name: string): string | undefined {
   return Array.isArray(v) ? v[0] : v
 }
 
+/**
+ * JSON with every non-ASCII character escaped, so the text survives being piped between programs
+ * by a shell that re-encodes it (Windows PowerShell does).
+ */
+function asciiJson(value: unknown): string {
+  return JSON.stringify(value).replace(
+    /[\u007f-￿]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`
+  )
+}
+
 export function startHookServer(opts: {
   secret: string
   onEvent(e: HookEvent): void
+  /**
+   * A session's status line input arrived (POST /status). The reply is that same input, so the
+   * sender can pipe it on to the status line command the user configured.
+   */
+  onStatus?(sessionId: string, report: StatusReport): void
 }): Promise<{ port: number; address: string; close(): Promise<void> }> {
   if (!opts.secret) return Promise.reject(new Error('startHookServer requires a non-empty secret'))
   const server = http.createServer((req, res) => {
@@ -46,10 +65,31 @@ export function startHookServer(opts: {
 
     if (req.method !== 'POST') return reply(405)
     const parts = (req.url ?? '').split('?')[0].split('/').filter(Boolean)
-    if (parts[0] !== 'hook' || parts.length < 2 || parts.length > 3) return reply(404)
+    const isStatus = parts.length === 1 && parts[0] === STATUS_ROUTE
+    if (!isStatus && (parts[0] !== 'hook' || parts.length < 2 || parts.length > 3))
+      return reply(404)
     if (!secretMatches(opts.secret, header(req, SECRET_HEADER))) return reply(403)
     const sessionId = header(req, SESSION_HEADER)
     if (!sessionId) return reply(400)
+
+    if (isStatus) {
+      req.on('end', () => {
+        let input: unknown
+        try {
+          input = JSON.parse(bodyStart)
+        } catch {
+          return reply(200, bodyStart) // not ours to judge: hand it on as it came
+        }
+        try {
+          const report = parseStatusLine(input)
+          if (report) opts.onStatus?.(sessionId, report)
+        } catch (err) {
+          console.error('hook onStatus handler threw', err)
+        }
+        reply(200, asciiJson(input))
+      })
+      return
+    }
 
     const event: HookEvent = { sessionId, name: parts[1] }
     if (parts[2]) event.notificationType = parts[2]

@@ -7,6 +7,8 @@ export const SESSION_ENV = 'AGENT_MANAGER_SESSION'
 export const SECRET_ENV = 'AGENT_MANAGER_SECRET'
 export const SESSION_HEADER = 'X-AM-Session'
 export const SECRET_HEADER = 'X-AM-Secret'
+/** Path on the hook server that takes a session's status line input and replies with it. */
+export const STATUS_ROUTE = 'status'
 
 export interface AgentAdapter {
   id: AgentKind

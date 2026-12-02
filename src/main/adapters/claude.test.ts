@@ -2,7 +2,14 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { buildHookSettings, createClaudeAdapter } from './claude'
+import {
+  buildHookSettings,
+  buildStatusLine,
+  createClaudeAdapter,
+  curlCanRelay,
+  readUserStatusLine,
+  type StatusLine
+} from './claude'
 import { SECRET_HEADER, SESSION_HEADER } from './types'
 
 type Handler = {
@@ -104,5 +111,64 @@ describe('createClaudeAdapter', () => {
     const a = createClaudeAdapter()
     a.prepare({ dataDir: dir, port: 1 })
     expect(a.command('new')).toContain("O''Brien")
+  })
+})
+
+describe('status line relay', () => {
+  const relay =
+    'curl.exe -s -m 2 -X POST' +
+    ' --variable %AGENT_MANAGER_SESSION --expand-header "X-AM-Session: {{AGENT_MANAGER_SESSION}}"' +
+    ' --variable %AGENT_MANAGER_SECRET --expand-header "X-AM-Secret: {{AGENT_MANAGER_SECRET}}"' +
+    ' -H "Content-Type: application/json" -T - http://127.0.0.1:77/status'
+
+  it('pipes the input through the app into the user command, keeping their options', () => {
+    const user: StatusLine = { type: 'command', command: 'npx -y ccstatusline@latest', padding: 0 }
+    expect(buildStatusLine(77, user)).toEqual({
+      type: 'command',
+      command: `${relay} | npx -y ccstatusline@latest`,
+      padding: 0
+    })
+  })
+
+  it('prints nothing when the user has no status line', () => {
+    expect(buildStatusLine(77, null)).toEqual({ type: 'command', command: `${relay} -o NUL` })
+  })
+
+  it('reads the user status line from their settings, if it is a command', () => {
+    const dir = mkTmp('am-claude-')
+    expect(readUserStatusLine(dir)).toBeNull()
+    const file = path.join(dir, 'settings.json')
+    fs.writeFileSync(file, '{ not json')
+    expect(readUserStatusLine(dir)).toBeNull()
+    fs.writeFileSync(file, JSON.stringify({ statusLine: { type: 'command', command: ' ' } }))
+    expect(readUserStatusLine(dir)).toBeNull()
+    const line = { type: 'command', command: 'mine', padding: 1 }
+    fs.writeFileSync(file, JSON.stringify({ statusLine: line }))
+    expect(readUserStatusLine(dir)).toEqual(line)
+  })
+
+  it('needs curl 8.3 or later', () => {
+    expect(curlCanRelay('curl 8.22.0 (Windows) libcurl/8.22.0')).toBe(true)
+    expect(curlCanRelay('curl 8.3.0 (x86_64)')).toBe(true)
+    expect(curlCanRelay('curl 9.0.0')).toBe(true)
+    expect(curlCanRelay('curl 8.2.1 (Windows)')).toBe(false)
+    expect(curlCanRelay('curl 7.83.1 (Windows)')).toBe(false)
+    expect(curlCanRelay('')).toBe(false)
+  })
+
+  it('is left out of the settings file unless asked for, and follows the user setting', () => {
+    const dir = mkTmp('am-claude-')
+    const file = path.join(dir, 'claude-hooks.json')
+    const read = (): { statusLine?: StatusLine } => JSON.parse(fs.readFileSync(file, 'utf8'))
+    createClaudeAdapter().prepare({ dataDir: dir, port: 77 })
+    expect(read().statusLine).toBeUndefined()
+
+    let user: StatusLine | null = null
+    const a = createClaudeAdapter({ userStatusLine: () => user })
+    a.prepare({ dataDir: dir, port: 77 })
+    expect(read().statusLine?.command).toBe(`${relay} -o NUL`)
+    user = { type: 'command', command: 'mine' }
+    a.command('new')
+    expect(read().statusLine?.command).toBe(`${relay} | mine`)
   })
 })

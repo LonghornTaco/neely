@@ -102,6 +102,38 @@ export function latestCodexContext(lines: string[]): ContextUsage | null {
   return null
 }
 
+/** What an agent's status line input says about its context: the real window, and the usage. */
+export interface StatusReport {
+  /** The context window size in tokens. */
+  window: number
+  /** Input-side tokens of the latest reply; 0 before the first one. */
+  tokens: number
+  model: string
+}
+
+/**
+ * Reads the context figures from the JSON Claude Code hands to a status line command. This is
+ * the only place the window size is stated, so it is what makes the percentage exact.
+ */
+export function parseStatusLine(input: unknown): StatusReport | null {
+  if (typeof input !== 'object' || input === null) return null
+  const { context_window: cw, model } = input as { context_window?: unknown; model?: unknown }
+  if (typeof cw !== 'object' || cw === null) return null
+  const c = cw as { context_window_size?: unknown; current_usage?: unknown }
+  const window = num(c.context_window_size)
+  if (window === 0) return null
+  const u = (
+    typeof c.current_usage === 'object' && c.current_usage !== null ? c.current_usage : {}
+  ) as Record<string, unknown>
+  const id = (model as { id?: unknown } | null | undefined)?.id
+  return {
+    window,
+    tokens:
+      num(u.input_tokens) + num(u.cache_creation_input_tokens) + num(u.cache_read_input_tokens),
+    model: typeof id === 'string' ? id : ''
+  }
+}
+
 /**
  * Pulls "transcript_path" out of a hook request body. The body may be cut off (only its start is
  * kept), so this does not require the whole body to be valid JSON.

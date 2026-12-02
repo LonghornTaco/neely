@@ -148,3 +148,48 @@ describe('hook server', () => {
     err.mockRestore()
   })
 })
+
+describe('status line relay', () => {
+  const input = {
+    cwd: 'C:\\caf\u00e9',
+    model: { id: 'claude-opus-5-5' },
+    context_window: { context_window_size: 1_000_000, current_usage: { input_tokens: 5 } }
+  }
+
+  async function setupStatus(): Promise<{ port: number; onStatus: ReturnType<typeof vi.fn> }> {
+    const onStatus = vi.fn()
+    const s = await startHookServer({ secret: SECRET, onEvent: vi.fn(), onStatus })
+    closer = s.close
+    return { port: s.port, onStatus }
+  }
+
+  it('reports the figures and replies with the same input, non-ASCII escaped', async () => {
+    const { port, onStatus } = await setupStatus()
+    const r = await req(port, 'POST', '/status', good, Buffer.from(JSON.stringify(input)))
+    expect(r.status).toBe(200)
+    expect(onStatus).toHaveBeenCalledWith('s1', {
+      window: 1_000_000,
+      tokens: 5,
+      model: 'claude-opus-5-5'
+    })
+    expect(JSON.parse(r.body)).toEqual(input)
+    expect(r.body).toContain('caf\\u00e9')
+    expect(/^[\x20-\x7e]*$/.test(r.body)).toBe(true)
+  })
+
+  it('hands on input it cannot read, and reports nothing', async () => {
+    const { port, onStatus } = await setupStatus()
+    const r = await req(port, 'POST', '/status', good, Buffer.from('not json'))
+    expect(r).toEqual({ status: 200, body: 'not json' })
+    await req(port, 'POST', '/status', good, Buffer.from('{"cwd":"x"}'))
+    expect(onStatus).not.toHaveBeenCalled()
+  })
+
+  it('needs the secret', async () => {
+    const { port, onStatus } = await setupStatus()
+    const bad = { ...good, 'X-AM-Secret': 'no' }
+    const r = await req(port, 'POST', '/status', bad, Buffer.from('{}'))
+    expect(r.status).toBe(403)
+    expect(onStatus).not.toHaveBeenCalled()
+  })
+})

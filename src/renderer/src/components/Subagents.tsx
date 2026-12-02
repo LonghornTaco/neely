@@ -1,6 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { formatAge } from '@shared/status'
-import type { EntryKind, SubagentInfo, TranscriptEntry } from '@shared/subagents'
+import {
+  kidNoun,
+  kidsLabel,
+  type EntryKind,
+  type SubagentInfo,
+  type TranscriptEntry
+} from '@shared/subagents'
 import type { SessionInfo } from '@shared/types'
 import type { Rect } from '../geometry'
 import { STATUS } from '../theme'
@@ -26,7 +32,12 @@ function lookOf(kid: SubagentInfo): { label: string; color: string } {
   return STATUS[kid.status]
 }
 
-/** A small tile for one subagent. Clicking it shows (or hides) its read-only transcript. */
+/** What the read-only view of a child holds: a subagent's transcript, a shell's output. */
+function viewNoun(kid: SubagentInfo): string {
+  return kid.kind === 'shell' ? 'output' : 'transcript'
+}
+
+/** A small tile for one child. Clicking it shows (or hides) its read-only view. */
 function SubagentTile({
   kid,
   selected,
@@ -47,7 +58,7 @@ function SubagentTile({
       className={`kid-tile${compact ? ' compact' : ''}${selected ? ' selected' : ''}`}
       style={{ '--kid': look.color } as React.CSSProperties}
       aria-pressed={selected}
-      aria-label={`${selected ? 'Hide' : 'Show'} transcript of ${kid.type}, ${look.label}: ${kid.description}`}
+      aria-label={`${selected ? 'Hide' : 'Show'} ${viewNoun(kid)} of ${kid.type}, ${look.label}: ${kid.description}`}
       title={kid.description}
       onClick={onPick}
     >
@@ -152,7 +163,7 @@ function SubagentReader({
     <section
       className="kid-reader"
       style={{ '--kid': look.color } as React.CSSProperties}
-      aria-label={`Read-only transcript of ${kid.type}`}
+      aria-label={`Read-only ${viewNoun(kid)} of ${kid.type}`}
     >
       <header className="kid-reader-head">
         <span className="kid-reader-title">
@@ -177,7 +188,7 @@ function SubagentReader({
         <button
           type="button"
           className="kid-reader-close"
-          aria-label="Close transcript"
+          aria-label={`Close ${viewNoun(kid)}`}
           onClick={() => pickChild(parent.id, null)}
         >
           <XIcon />
@@ -216,7 +227,9 @@ function SubagentReader({
               <span className="kid-text">
                 {kid.status === 'working'
                   ? 'Running ...'
-                  : `Returned its findings to ${parent.dirName}`}
+                  : kid.kind === 'shell'
+                    ? `Ended: ${kid.result ?? 'finished'}`
+                    : `Returned its findings to ${parent.dirName}`}
               </span>
             </div>
           </>
@@ -224,7 +237,8 @@ function SubagentReader({
       </div>
       {hint && (
         <footer className="kid-reader-hint">
-          No input here. To steer this subagent, reply in {parent.dirName}.
+          No input here. To {kid.kind === 'shell' ? 'stop' : 'steer'} this {kidNoun(kid)}, reply in{' '}
+          {parent.dirName}.
         </footer>
       )}
     </section>
@@ -250,7 +264,7 @@ export function FamilyPanel({
     <div className={kid ? 'family-panel reading' : 'family-panel'} style={boxStyle(rect, 0)}>
       <div className="family-list">
         <div className="family-title">
-          Subagents of <strong>{parent.dirName}</strong>
+          {kidsLabel(parent.subagents ?? [])} of <strong>{parent.dirName}</strong>
         </div>
         <div className="family-kids">
           <KidList parent={parent} selectedId={kid?.id ?? null} compact={!!kid} />
@@ -287,7 +301,7 @@ export function ChildColumn({
         className="child-column"
         style={boxStyle(column, offsetY)}
         role="group"
-        aria-label={`Subagents of ${parent.dirName}`}
+        aria-label={`${kidsLabel(parent.subagents ?? [])} of ${parent.dirName}`}
       >
         <KidList parent={parent} selectedId={kid?.id ?? null} />
       </div>
