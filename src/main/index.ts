@@ -403,6 +403,8 @@ app.whenReady().then(async () => {
     mainWindow = null
   })
   createTray()
+  // The Dock shows Electron's icon until told otherwise; the window already has its own.
+  if (IS_MAC) setAppIcon(iconStatus)
 })
 
 // The window only closes for real when the app is to quit (otherwise it hides, see 'close'),
