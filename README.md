@@ -115,9 +115,9 @@ hides it instead of quitting. The sessions keep running and notifications still 
 
 ## Warning before quitting
 
-With "Warn before quitting" on (the default), quitting while any session is open first shows a
-system dialog: it says how many sessions are open and how many are still busy, and that quitting
-ends them. "Cancel" is the default button. This covers every way of quitting: the tray menu,
+With "Warn before quitting" on (the default), quitting while any session is open first asks in
+the app's own dialog: it says how many sessions are open and how many are still busy, and that
+quitting ends them. Escape or "Cancel" keeps everything running. This covers every way of quitting: the tray menu,
 closing the window when it does not hide, and Cmd+Q on macOS. With no session open there is
 nothing to lose and the app quits at once. With the setting off, the app quits without asking,
 busy sessions included.

@@ -1,13 +1,4 @@
-import {
-  app,
-  shell,
-  BrowserWindow,
-  dialog,
-  Menu,
-  Notification,
-  Tray,
-  type MessageBoxOptions
-} from 'electron'
+import { app, shell, BrowserWindow, dialog, Menu, Notification, Tray } from 'electron'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { execFileSync } from 'child_process'
 import { randomBytes } from 'crypto'
@@ -23,7 +14,7 @@ import { statusIcon } from './appIcons'
 import { createClaudeAdapter, curlCanRelay, readUserStatusLine } from './adapters/claude'
 import { createCodexAdapter } from './adapters/codex'
 import { createPlainAdapters } from './adapters/plain'
-import { registerConfirmReplies } from './dialogs'
+import { confirmBusy, registerConfirmReplies } from './dialogs'
 import { dialectFor, type ShellDialect } from './dialect'
 import { loginShellPath } from './loginEnv'
 import { loadSettings, saveSavedSessions } from './config'
@@ -106,8 +97,8 @@ function pendingQuitWarning(): QuitWarning | null {
 }
 
 /**
- * Asks, in a system dialog, before quitting ends open sessions. Resolves true when there is
- * nothing to warn about or the user chose to quit.
+ * Asks, in the app's own dialog, before quitting ends open sessions. The window is brought
+ * forward for it. Resolves true when there is nothing to warn about or the user chose to quit.
  */
 async function confirmQuit(): Promise<boolean> {
   const warning = pendingQuitWarning()
@@ -115,21 +106,14 @@ async function confirmQuit(): Promise<boolean> {
   if (quitAsking) return false
   quitAsking = true
   try {
-    const options: MessageBoxOptions = {
-      type: 'warning',
-      title: warning.message,
-      message: warning.message,
-      detail: warning.detail,
-      buttons: ['Quit', 'Cancel'],
-      defaultId: 1,
-      cancelId: 1,
-      noLink: true
-    }
     const win = showWindow()
-    const { response } = win
-      ? await dialog.showMessageBox(win, options)
-      : await dialog.showMessageBox(options)
-    return response === 0
+    // nothing to ask in: quitting must still be possible
+    if (!win) return true
+    return await confirmBusy(win, {
+      title: warning.message,
+      message: warning.detail,
+      confirmLabel: 'Quit'
+    })
   } finally {
     quitAsking = false
   }

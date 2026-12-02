@@ -181,7 +181,7 @@ fs.writeFileSync(
   JSON.stringify(
     {
       version: 1,
-      // the quit warning is a system dialog, which automation cannot answer
+      // the quit warning is a question this script does not answer
       settings: { closeToTray: false, warnBeforeClose: false },
       directories: [
         { id: 'alpha', name: 'alpha', path: dirs.alpha },
