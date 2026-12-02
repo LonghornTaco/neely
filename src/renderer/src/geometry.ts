@@ -235,3 +235,23 @@ export function computePlacements(
 
   return { byId, emptySlot, contentHeight: area.h, familyPanel: null, childColumn, reader }
 }
+
+/**
+ * The slot a dragged tile belongs in: the one whose center is nearest to the tile's center.
+ * The tile's own slot is among them, so it only moves once it is closer to another.
+ */
+export function nearestSlot(
+  center: { x: number; y: number },
+  slots: { id: SessionId; rect: Rect }[]
+): SessionId | null {
+  let best: SessionId | null = null
+  let bestDist = Infinity
+  for (const { id, rect } of slots) {
+    const d = (rect.x + rect.w / 2 - center.x) ** 2 + (rect.y + rect.h / 2 - center.y) ** 2
+    if (d < bestDist) {
+      best = id
+      bestDist = d
+    }
+  }
+  return best
+}

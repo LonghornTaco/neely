@@ -25,6 +25,8 @@ export interface AmApi {
   /** Resolves false if the user cancelled the busy-session confirmation. */
   close(id: SessionId): Promise<boolean>
   notifyFocused(id: SessionId): void
+  /** The tile order after the user rearranged it. */
+  setOrder(ids: SessionId[]): void
   readClipboardText(): Promise<string>
   /** webUtils.getPathForFile */
   pathForFile(file: File): string

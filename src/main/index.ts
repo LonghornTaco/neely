@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, dialog, Menu, nativeImage, Notification, Tray } from 'electron'
+import { app, shell, BrowserWindow, dialog, Menu, Notification, Tray } from 'electron'
 import { homedir } from 'node:os'
 import { sep } from 'node:path'
 import { randomBytes } from 'crypto'
@@ -7,7 +7,9 @@ import { join } from 'path'
 import { electronApp, is } from '@electron-toolkit/utils'
 import { APP_NAME } from '@shared/appName'
 import { IPC } from '@shared/types'
-import icon from '../../resources/icon.png?asset'
+import { overallStatus } from '@shared/statusColors'
+import type { Status } from '@shared/types'
+import { statusIcon } from './appIcons'
 import { createClaudeAdapter } from './adapters/claude'
 import { confirmBusy, registerConfirmReplies } from './dialogs'
 import { loadSettings, saveSavedSessions } from './config'
@@ -25,6 +27,9 @@ import { settleWithin, SHUTDOWN_TIMEOUT_MS } from './shutdown'
 import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
 import { hidesOnClose, trayTooltip } from './trayState'
+
+/** Windows app id: notifications and taskbar grouping go by it. */
+const APP_ID = 'com.agentmanager'
 
 let mainWindow: BrowserWindow | null = null
 let manager: SessionManager | null = null
@@ -99,12 +104,25 @@ async function requestQuit(): Promise<void> {
   app.quit()
 }
 
+/** Base sizes of the app icon at 100% display scaling. */
+const TRAY_ICON = 16
+const WINDOW_ICON = 32
+/** The status the tray and taskbar icons are drawn in right now. */
+let iconStatus: Status = 'idle'
+
+/** Tooltip and color of the tray icon, and the color of the window (taskbar) icon. */
 function refreshTray(): void {
-  if (tray && !tray.isDestroyed()) tray.setToolTip(trayTooltip(APP_NAME, manager?.list() ?? []))
+  const sessions = manager?.list() ?? []
+  if (tray && !tray.isDestroyed()) tray.setToolTip(trayTooltip(APP_NAME, sessions))
+  const status = overallStatus(sessions)
+  if (status === iconStatus) return
+  iconStatus = status
+  if (tray && !tray.isDestroyed()) tray.setImage(statusIcon(status, TRAY_ICON))
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setIcon(statusIcon(status, WINDOW_ICON))
 }
 
 function createTray(): void {
-  tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }))
+  tray = new Tray(statusIcon(iconStatus, TRAY_ICON))
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: `Open ${APP_NAME}`, click: () => void showWindow() },
@@ -137,7 +155,7 @@ function createWindow(): BrowserWindow {
     backgroundColor: '#0D0F13',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#090A0D', symbolColor: '#B8BFCC', height: 44 },
-    ...(process.platform === 'linux' ? { icon } : {}),
+    icon: statusIcon(iconStatus, WINDOW_ICON),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -145,6 +163,11 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false
     }
   })
+
+  // Windows draws a taskbar button with the icon of the Start Menu shortcut that carries the
+  // same app id, when there is one (Electron creates one for notifications), and ignores the
+  // window's own icon. The window gets an id no shortcut has, so its status-colored icon shows.
+  if (process.platform === 'win32') win.setAppDetails({ appId: `${APP_ID}.window` })
 
   win.on('ready-to-show', () => win.show())
   win.on('focus', () => win.flashFrame(false))
@@ -260,7 +283,7 @@ app.on('second-instance', () => void showWindow())
 
 app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return
-  electronApp.setAppUserModelId('com.agentmanager')
+  electronApp.setAppUserModelId(APP_ID)
   // The default menu binds Ctrl+R (reload), Ctrl+W (close) and zoom keys; the terminal needs them.
   Menu.setApplicationMenu(null)
 

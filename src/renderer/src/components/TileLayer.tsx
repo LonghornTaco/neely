@@ -8,6 +8,7 @@ import { Tile } from './Tile'
 import { FocusHeader } from './FocusHeader'
 import { EmptySlot } from './EmptySlot'
 import { ChildColumn, FamilyPanel } from './Subagents'
+import { useTileDrag } from './useTileDrag'
 
 const RESIZE_SETTLE_MS = 100
 
@@ -72,6 +73,7 @@ function usePaneFocus(layout: Layout): void {
 
 export function TileLayer(): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
   const sessions = useStore((s) => s.sessions)
   const order = useStore((s) => s.order)
   const layout = useStore((s) => s.layout)
@@ -102,6 +104,7 @@ export function TileLayer(): React.JSX.Element {
     area,
     kidsView
   )
+  const { drag, onGrab, onNudge } = useTileDrag(contentRef, { order, byId, offsetY })
   const focused = layout.mode === 'full' ? sessions[layout.id] : undefined
   const innerHeight = isGrid ? contentHeight : Math.max(contentHeight, offsetY + area.h)
 
@@ -114,7 +117,7 @@ export function TileLayer(): React.JSX.Element {
           if (isGrid) setGridScroll(e.currentTarget.scrollTop)
         }}
       >
-        <div className="stage-content" style={{ height: innerHeight }}>
+        <div ref={contentRef} className="stage-content" style={{ height: innerHeight }}>
           {order.map((id) => {
             const info = sessions[id]
             const placement = byId[id]
@@ -129,6 +132,9 @@ export function TileLayer(): React.JSX.Element {
                 active={layout.mode === 'split' && side === layout.active}
                 offsetY={offsetY}
                 resizing={resizing}
+                dragAt={drag?.id === id ? drag : null}
+                onGrab={onGrab}
+                onNudge={onNudge}
               />
             )
           })}

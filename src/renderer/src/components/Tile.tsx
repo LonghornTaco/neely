@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { SessionInfo, Side } from '@shared/types'
+import type { SessionId, SessionInfo, Side } from '@shared/types'
 import { formatAge } from '@shared/status'
 import { coverScale, innerSize, screenPad, type Placement } from '../geometry'
 import { terminals } from '../terminal/registry'
@@ -47,6 +47,12 @@ interface Props {
   offsetY: number
   /** True while the window is being resized: no morph, no fit. */
   resizing: boolean
+  /** Where the tile is held while the user drags it to a new place; null otherwise. */
+  dragAt: { x: number; y: number } | null
+  /** Pointer pressed on a grid or strip tile: the start of a click or of a drag. */
+  onGrab(id: SessionId, e: React.PointerEvent): void
+  /** Move the tile one place back or forward (keyboard). */
+  onNudge(id: SessionId, by: -1 | 1): void
 }
 
 export function Tile({
@@ -55,7 +61,10 @@ export function Tile({
   splitSide,
   active,
   offsetY,
-  resizing
+  resizing,
+  dragAt,
+  onGrab,
+  onNudge
 }: Props): React.JSX.Element {
   const { id } = info
   const { rect, role, footer } = placement
@@ -124,14 +133,14 @@ export function Tile({
   return (
     <div
       ref={boxRef}
-      className={`tile role-${role}`}
+      className={`tile role-${role}${dragAt ? ' dragging' : ''}`}
       data-session={id}
       style={{
-        left: rect.x,
-        top: rect.y + offsetY,
+        left: dragAt ? dragAt.x : rect.x,
+        top: dragAt ? dragAt.y : rect.y + offsetY,
         width: rect.w,
         height: rect.h,
-        zIndex: isPane ? 2 : 1,
+        zIndex: dragAt ? 6 : isPane ? 2 : 1,
         boxShadow: ringFor(look, role, active),
         visibility: placement.hidden ? 'hidden' : undefined
       }}
@@ -184,7 +193,14 @@ export function Tile({
           type="button"
           className="tile-hit"
           aria-label={`${info.dirName}, ${look.label}${kids.length > 0 ? `, ${kids.length} ${kids.length === 1 ? 'subagent' : 'subagents'}` : ''}`}
+          title="Click to open, drag to reorder"
           onClick={() => dispatchLayout({ type: 'pick', id })}
+          onPointerDown={(e) => onGrab(id, e)}
+          onKeyDown={(e) => {
+            if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+            e.preventDefault()
+            onNudge(id, e.key === 'ArrowLeft' ? -1 : 1)
+          }}
         />
       )}
       {!isPane && <CloseButton info={info} className="close-button tile-close" />}

@@ -631,4 +631,22 @@ describe('SessionManager', () => {
       expect(x.m.list()[0].git).toBeNull()
     })
   })
+
+  describe('reorder', () => {
+    it('lists and saves the sessions in the given order', () => {
+      const x = setup()
+      const saved: string[][] = []
+      const m = new SessionManager({
+        ...x.deps,
+        onSavedChanged: (list) => saved.push(list.map((s) => s.dirName))
+      })
+      const a = m.launch({ name: 'a', path: 'C:\\a' }, 'new', 80, 24).id
+      const b = m.launch({ name: 'b', path: 'C:\\b' }, 'new', 80, 24).id
+      const c = m.launch({ name: 'c', path: 'C:\\c' }, 'new', 80, 24).id
+
+      m.reorder([c, 'unknown', a])
+      expect(m.list().map((s) => s.id)).toEqual([c, a, b])
+      expect(saved.at(-1)).toEqual(['c', 'a', 'b'])
+    })
+  })
 })

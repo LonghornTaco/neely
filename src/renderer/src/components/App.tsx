@@ -3,6 +3,7 @@ import { APP_NAME } from '@shared/appName'
 import { TITLE_BAR_H, WINDOW_BUTTONS_W } from '../geometry'
 import { MORPH_EASE, MORPH_MS } from '../theme'
 import { initStore } from '../store'
+import { AppIcon } from './AppIcon'
 import { Toolbar } from './Toolbar'
 import { TileLayer } from './TileLayer'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -25,20 +26,7 @@ function TitleBar(): React.JSX.Element {
   return (
     <div className="titlebar" style={{ height: TITLE_BAR_H, paddingRight: WINDOW_BUTTONS_W }}>
       <div className="app-name">
-        <svg
-          aria-hidden="true"
-          width="16"
-          height="16"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-        >
-          <rect x="1.5" y="1.5" width="5" height="5" rx="1" />
-          <rect x="9.5" y="1.5" width="5" height="5" rx="1" />
-          <rect x="1.5" y="9.5" width="5" height="5" rx="1" />
-          <rect x="9.5" y="9.5" width="5" height="5" rx="1" />
-        </svg>
+        <AppIcon size={20} />
         {APP_NAME}
         <span
           className="app-build"

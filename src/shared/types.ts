@@ -36,6 +36,7 @@ export const IPC = {
   resize: 'session:resize',
   close: 'session:close',
   focused: 'session:focused',
+  order: 'session:order',
   list: 'session:list',
   data: 'session:data',
   updated: 'session:updated',

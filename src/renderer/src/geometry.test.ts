@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Layout } from '@shared/layout'
-import { computePlacements, coverScale, paneRect, paneInnerSize } from './geometry'
+import { computePlacements, coverScale, nearestSlot, paneRect, paneInnerSize } from './geometry'
 
 const area = { w: 1200, h: 648 }
 const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `s${i}`)
@@ -226,5 +226,18 @@ describe('subagents', () => {
     const p = computePlacements(layout, order8, area, kids(a, true))
     expect(p.byId).toEqual(computePlacements(layout, order8, area).byId)
     expect(p.childColumn).toBeNull()
+  })
+})
+
+describe('nearestSlot', () => {
+  const slots = ['a', 'b', 'c'].map((id, i) => ({ id, rect: { x: i * 110, y: 0, w: 100, h: 80 } }))
+  it('is the slot whose center is closest', () => {
+    expect(nearestSlot({ x: 50, y: 40 }, slots)).toBe('a')
+    expect(nearestSlot({ x: 104, y: 40 }, slots)).toBe('a')
+    expect(nearestSlot({ x: 106, y: 40 }, slots)).toBe('b')
+    expect(nearestSlot({ x: 900, y: -300 }, slots)).toBe('c')
+  })
+  it('is null without slots', () => {
+    expect(nearestSlot({ x: 0, y: 0 }, [])).toBeNull()
   })
 })

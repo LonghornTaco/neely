@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import type { DirEntry, LaunchMode } from '@shared/types'
-import { isDirEntry } from '@shared/validate'
+import { isDirEntry, isNonEmptyString } from '@shared/validate'
 
 export function isPositiveInt(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v > 0
@@ -21,6 +21,13 @@ export function isLaunchMode(v: unknown): v is LaunchMode {
 
 export function isDirEntryList(v: unknown): v is DirEntry[] {
   return Array.isArray(v) && v.every(isDirEntry)
+}
+
+/** More sessions than anyone opens; a longer list is not a tile order. */
+const MAX_SESSIONS = 500
+
+export function isSessionIdList(v: unknown): v is string[] {
+  return Array.isArray(v) && v.length <= MAX_SESSIONS && v.every(isNonEmptyString)
 }
 
 /** Only http and https URLs may be opened in the user's browser. */

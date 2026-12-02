@@ -117,6 +117,34 @@ The title bar shows a build number, for example `0.0.34`: major and minor come f
 higher. A `+` after it means the build included uncommitted changes. Hovering it shows the
 commit hash.
 
+## Reordering tiles
+
+Drag a tile in the grid, or a tile in the strip under a focused session, to a new place; the
+other tiles make room. A press that moves less than 5 px is still a click and opens the tile.
+With the keyboard, Alt+Left and Alt+Right move the focused tile one place.
+
+The grid and the strip share one order. It is sent to the main process when the tile is let
+go, so it is also the order in `sessions.json` and the order sessions are reopened in. See
+`src/renderer/src/components/useTileDrag.ts` and `src/shared/order.ts`.
+
+## Reordering tiles
+
+Drag a grid tile or a strip tile to a new place; the others make room. A plain click still opens
+the tile: a press only becomes a drag after the pointer moves 5 px. With a tile focused,
+Alt+Left and Alt+Right move it one place. Grid and strip share one order, and it is the order
+sessions are saved and reopened in. See `src/renderer/src/components/useTileDrag.ts`.
+
+## App icon
+
+The icon in the title bar, the taskbar and the tray is colored by the sessions' overall status:
+Needs input (amber) if any session needs input, otherwise Working (blue) if any is working,
+otherwise Finished (green) if any has finished, otherwise Idle (gray), also with no session open.
+
+The icon is described once, in `src/shared/appIcon.ts`. The title bar draws it as SVG; the main
+process rasterizes the same description into PNGs for the tray and the window
+(`src/main/appIcons.ts`). The files in `build/` (white tile, used for the packaged executable)
+are written from it by `npm run icons`.
+
 ## How status is derived
 
 Each session's status is a small state machine in `src/shared/status.ts`, fed by two sources.

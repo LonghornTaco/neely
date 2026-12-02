@@ -21,6 +21,7 @@ const am: AmApi = {
   resize: (id, cols, rows) => ipcRenderer.send(IPC.resize, id, cols, rows),
   close: (id) => ipcRenderer.invoke(IPC.close, id),
   notifyFocused: (id) => ipcRenderer.send(IPC.focused, id),
+  setOrder: (ids) => ipcRenderer.send(IPC.order, ids),
   readClipboardText: () => ipcRenderer.invoke(IPC.clipboardText),
   pathForFile: (file) => webUtils.getPathForFile(file),
   openExternal: (url) => ipcRenderer.send(IPC.openExternal, url),

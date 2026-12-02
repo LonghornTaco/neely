@@ -76,6 +76,14 @@ button:focus-visible {
   -webkit-app-region: no-drag;
 }
 
+.app-icon {
+  flex: none;
+}
+
+.app-icon rect {
+  transition: fill 0.3s;
+}
+
 .app-name {
   display: flex;
   align-items: center;
@@ -169,7 +177,21 @@ button:focus-visible {
     top var(--morph),
     width var(--morph),
     height var(--morph),
+    transform 0.15s ease,
     box-shadow 0.3s ease;
+}
+
+/* A tile being dragged to a new place follows the pointer; the others slide around it. */
+.tile.dragging {
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.3s ease;
+  transform: scale(1.03);
+  opacity: 0.92;
+}
+
+.tile.dragging .tile-hit {
+  cursor: grabbing;
 }
 
 .tile-clip {

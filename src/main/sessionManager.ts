@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto'
 import type { ContextUsage } from '@shared/context'
 import { sameGit, type GitInfo } from '@shared/git'
+import { arrange } from '@shared/order'
 import { sameSubagents, type SubagentInfo, type TranscriptEntry } from '@shared/subagents'
 import { conversationIdOf, type SavedSession } from '@shared/settings'
 import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
@@ -160,6 +161,14 @@ export class SessionManager {
         dirPath: s.info.dirPath,
         ...(s.conversationId ? { conversationId: s.conversationId } : {})
       }))
+  }
+
+  /** Puts the sessions in the user's tile order: the order they are listed, saved and reopened in. */
+  reorder(ids: SessionId[]): void {
+    const next = new Map<SessionId, Session>()
+    for (const id of arrange([...this.sessions.keys()], ids)) next.set(id, this.sessions.get(id)!)
+    this.sessions = next
+    this.savedChanged()
   }
 
   private savedChanged(): void {

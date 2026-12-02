@@ -13,7 +13,13 @@ import type { SessionManager } from './sessionManager'
 import { isNonEmptyString } from '@shared/validate'
 import { isAgentId } from '@shared/subagents'
 import { confirmBusy } from './dialogs'
-import { isAllowedExternalUrl, isDirEntryList, isLaunchMode, isTerminalDim } from './ipcValidation'
+import {
+  isAllowedExternalUrl,
+  isDirEntryList,
+  isLaunchMode,
+  isSessionIdList,
+  isTerminalDim
+} from './ipcValidation'
 
 type LaunchResult = { ok: true; session: SessionInfo } | { ok: false; error: string }
 
@@ -143,6 +149,10 @@ export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
 
   ipcMain.on(IPC.focused, (_e, id: unknown) => {
     if (isNonEmptyString(id)) manager.focused(id)
+  })
+
+  ipcMain.on(IPC.order, (_e, ids: unknown) => {
+    if (isSessionIdList(ids)) manager.reorder(ids)
   })
 
   ipcMain.handle(IPC.subagentTranscript, (_e, id: unknown, agentId: unknown) =>

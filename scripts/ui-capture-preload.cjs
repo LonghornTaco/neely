@@ -155,6 +155,7 @@ const am = {
   resize: () => {},
   close: async () => true,
   notifyFocused: () => {},
+  setOrder: () => {},
   readClipboardText: async () => '',
   pathForFile: () => '',
   openExternal: () => {},

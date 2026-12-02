@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { initialLayout, reduceLayout, type Layout, type LayoutAction } from '@shared/layout'
+import { moveTo } from '@shared/order'
 import type { ConfirmRequest, DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings'
 import { colsRowsFor, terminals } from './terminal/registry'
@@ -35,6 +36,10 @@ interface Store {
   addSession(info: SessionInfo): void
   removeSession(id: SessionId): void
   setArea(area: Area): void
+  /** Move a tile to the place of another; grid and strip share the one order. */
+  moveSession(id: SessionId, over: SessionId): void
+  /** Tell main the tile order, so it is the order sessions are saved and reopened in. */
+  commitOrder(): void
   /** Grid: show or hide the subagents of a session. */
   toggleFamily(parent: SessionId): void
   /** Show a subagent's transcript; picking the one already shown (or null) closes it. */
@@ -117,6 +122,10 @@ export const useStore = create<Store>()((set, get) => ({
     const cur = get().area
     if (cur.w !== area.w || cur.h !== area.h) set({ area })
   },
+
+  moveSession: (id, over) => set((s) => ({ order: moveTo(s.order, id, over) })),
+
+  commitOrder: () => window.am.setOrder(get().order),
 
   toggleFamily: (parent) =>
     set((s) => ({ family: s.family?.parent === parent ? null : { parent, child: null } })),

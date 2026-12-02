@@ -1,14 +1,14 @@
+import { displayStatus, STATUS_COLOR, STATUS_ORDER } from '@shared/statusColors'
 import type { SessionInfo, Status } from '@shared/types'
 
-export const STATUS: Record<Status, { label: string; color: string }> = {
-  waiting: { label: 'Needs input', color: '#F5A524' },
-  working: { label: 'Working', color: '#5B9DFF' },
-  finished: { label: 'Finished', color: '#34C98A' },
-  idle: { label: 'Idle', color: '#8A93A3' }
-}
+export { displayStatus, STATUS_ORDER }
 
-/** Display order of the status count chips. */
-export const STATUS_ORDER: Status[] = ['waiting', 'working', 'finished', 'idle']
+export const STATUS: Record<Status, { label: string; color: string }> = {
+  waiting: { label: 'Needs input', color: STATUS_COLOR.waiting },
+  working: { label: 'Working', color: STATUS_COLOR.working },
+  finished: { label: 'Finished', color: STATUS_COLOR.finished },
+  idle: { label: 'Idle', color: STATUS_COLOR.idle }
+}
 
 export interface StatusLook {
   label: string
@@ -16,11 +16,6 @@ export interface StatusLook {
   /** false = idle ring, no glow */
   glow: boolean
   pulse: boolean
-}
-
-/** The status a session is drawn and counted as: an ended session is idle. */
-export function displayStatus(s: Pick<SessionInfo, 'status' | 'ended'>): Status {
-  return s.ended ? 'idle' : s.status
 }
 
 /** How a session's status is drawn. An ended session reads "Ended" and looks idle. */
