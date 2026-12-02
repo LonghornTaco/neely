@@ -416,6 +416,13 @@ app.on('activate', () => void showWindow())
 
 // Stop the tick, end every session and close the hook server before the app exits.
 app.on('before-quit', (e) => {
+  // A quit that did not come through requestQuit (the Dock's Quit on macOS, for one) has not
+  // asked yet: ask now, and quit again if the answer is yes.
+  if (!shuttingDown && pendingQuitWarning()) {
+    e.preventDefault()
+    void requestQuit()
+    return
+  }
   if (shuttingDown && !manager) return
   e.preventDefault()
   shuttingDown = true
