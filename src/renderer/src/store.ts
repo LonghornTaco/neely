@@ -4,6 +4,7 @@ import { AGENTS, DEFAULT_AGENT, isAgentKind, pickAgent, type AgentKind } from '@
 import { moveTo } from '@shared/order'
 import type { ConfirmRequest, DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings'
+import type { AccountUsage } from '@shared/usage'
 import { colsRowsFor, terminals } from './terminal/registry'
 import { paneInnerSize, TITLE_BAR_H, TOOLBAR_H, type Area } from './geometry'
 import { singleFlight } from './singleFlight'
@@ -23,6 +24,8 @@ interface Store {
   /** The agents found on PATH; null until main has answered. */
   installedAgents: AgentKind[] | null
   settings: Settings
+  /** The Claude account's rate limits; null until a session has reported them. */
+  usage: AccountUsage | null
   settingsOpen: boolean
   error: string | null
   /** The question main is waiting on, shown as the app's confirm dialog. */
@@ -98,6 +101,7 @@ export const useStore = create<Store>()((set, get) => ({
   launchAgent: storedLaunchAgent(),
   installedAgents: null,
   settings: DEFAULT_SETTINGS,
+  usage: null,
   settingsOpen: false,
   error: null,
   confirm: null,
@@ -290,6 +294,12 @@ export function initStore(): () => void {
     (settings) => useStore.setState({ settings }),
     () => undefined
   )
+  const offUsage = window.am.onUsage((usage) => useStore.setState({ usage }))
+  void window.am.getUsage().then(
+    // a figure pushed while this was on its way is the newer one
+    (usage) => useStore.setState((s) => ({ usage: s.usage ?? usage })),
+    () => undefined
+  )
   void window.am
     .listSessions()
     .then((list) => {
@@ -312,5 +322,6 @@ export function initStore(): () => void {
     offRemoved()
     offConfirm()
     offReveal()
+    offUsage()
   }
 }

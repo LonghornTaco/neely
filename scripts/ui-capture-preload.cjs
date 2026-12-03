@@ -182,6 +182,11 @@ const am = {
       dataCbs = dataCbs.filter((x) => x !== cb)
     }
   },
+  getUsage: async () => ({
+    fiveHour: { percent: 38, resetsAt: Date.now() + 2.4 * 3600_000 },
+    sevenDay: { percent: 81, resetsAt: Date.now() + 52 * 3600_000 }
+  }),
+  onUsage: () => () => {},
   onUpdated: () => () => {},
   onRemoved: () => () => {},
   onConfirm: (cb) => {

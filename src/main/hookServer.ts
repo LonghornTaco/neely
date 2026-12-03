@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import http from 'http'
 import type { AddressInfo } from 'net'
 import { extractTranscriptPath, parseStatusLine, type StatusReport } from '@shared/context'
+import { parseRateLimits, type AccountUsage } from '@shared/usage'
 import { SECRET_HEADER, SESSION_HEADER, STATUS_ROUTE } from './adapters/types'
 
 /**
@@ -49,6 +50,8 @@ export function startHookServer(opts: {
    * sender can pipe it on to the status line command the user configured.
    */
   onStatus?(sessionId: string, report: StatusReport): void
+  /** A status line input carried the account's rate limits. */
+  onUsage?(usage: AccountUsage): void
 }): Promise<{ port: number; address: string; close(): Promise<void> }> {
   if (!opts.secret) return Promise.reject(new Error('startHookServer requires a non-empty secret'))
   const server = http.createServer((req, res) => {
@@ -83,6 +86,8 @@ export function startHookServer(opts: {
         try {
           const report = parseStatusLine(input)
           if (report) opts.onStatus?.(sessionId, report)
+          const usage = parseRateLimits(input)
+          if (usage) opts.onUsage?.(usage)
         } catch (err) {
           console.error('hook onStatus handler threw', err)
         }

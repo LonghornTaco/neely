@@ -1,8 +1,10 @@
-import { contextPercent, contextWindow, formatTokens, type ContextUsage } from '@shared/context'
-
-/** Share of the context window at which the meter turns amber, then red. */
-const WARN_PCT = 75
-const CRITICAL_PCT = 90
+import {
+  contextPercent,
+  contextWindow,
+  formatTokens,
+  meterLevel,
+  type ContextUsage
+} from '@shared/context'
 
 /**
  * How full a session's context window is: a small bar with the token count and an estimated
@@ -19,7 +21,7 @@ export function ContextMeter({
   const pct = contextPercent(usage)
   const tokens = formatTokens(usage.tokens)
   const window = formatTokens(contextWindow(usage))
-  const level = pct >= CRITICAL_PCT ? 'critical' : pct >= WARN_PCT ? 'warn' : 'ok'
+  const level = meterLevel(pct)
   // Without a recorded window size the percentage is an estimate.
   const description = usage.window
     ? `Context: ${pct}% used (${tokens} of ${window} tokens)`

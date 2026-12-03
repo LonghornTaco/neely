@@ -2,6 +2,7 @@ import { BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { IPC, type DirEntry, type RestoreResult, type SessionInfo } from '@shared/types'
 import { normalizeSettings } from '@shared/settings'
 import { isAgentKind } from '@shared/agents'
+import type { AccountUsage } from '@shared/usage'
 import {
   loadDirs,
   loadSavedSessions,
@@ -29,6 +30,8 @@ export interface IpcDeps {
   manager: SessionManager
   configDir: string
   getWindow(): BrowserWindow | null
+  /** The Claude account's rate limits as last reported by a session. */
+  getUsage(): AccountUsage | null
 }
 
 /** Sends an event to the renderer, ignoring a missing or destroyed window. */
@@ -41,8 +44,10 @@ export function sendToRenderer(
     win.webContents.send(channel, ...args)
 }
 
-export function registerIpc({ manager, configDir, getWindow }: IpcDeps): void {
+export function registerIpc({ manager, configDir, getWindow, getUsage }: IpcDeps): void {
   ipcMain.handle(IPC.listDirs, () => loadDirs(configDir))
+
+  ipcMain.handle(IPC.getUsage, () => getUsage())
 
   ipcMain.handle(IPC.saveDirs, (_e, dirs: unknown) => {
     if (!isDirEntryList(dirs)) throw new Error('Invalid directory list')

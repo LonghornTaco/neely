@@ -1,6 +1,7 @@
 import type { AgentKind } from '@shared/agents'
 import type { Settings } from '@shared/settings'
 import type { TranscriptEntry } from '@shared/subagents'
+import type { AccountUsage } from '@shared/usage'
 import type {
   ConfirmRequest,
   DirEntry,
@@ -51,6 +52,9 @@ export interface AmApi {
   onRemoved(cb: (id: SessionId) => void): () => void
   /** The user clicked a notification: show that session. */
   onReveal(cb: (id: SessionId) => void): () => void
+  /** The Claude account's rate limits as last reported by a session; null if none has yet. */
+  getUsage(): Promise<AccountUsage | null>
+  onUsage(cb: (usage: AccountUsage) => void): () => void
   /** Main asks a yes/no question to show in the app's own dialog. */
   onConfirm(cb: (req: ConfirmRequest) => void): () => void
   /** The user's answer to a question from onConfirm. */

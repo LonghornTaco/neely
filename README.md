@@ -284,6 +284,24 @@ Each tile and the focus header show how full the session's context window is, fo
   known to run with a 1M window, its name carries `[1m]`, or the usage is already above 200k.
   See `src/shared/context.ts`.
 
+## Claude usage
+
+The toolbar shows, left of the settings button, how much of the Claude account's limits is used:
+`5h` for the 5-hour limit and `Week` for the weekly one, each with a bar and a percentage.
+Hovering one says when it resets. The bar turns amber at 75% and red at 90%.
+
+- The figures come from the same status line input as the context window (`rate_limits`), so
+  they need the relay described above. Claude Code only reports them for subscription accounts
+  (Pro, Max, Ultra), and only after a session's first reply; until then nothing is shown.
+- They are as fresh as the last status line update of any Claude Code session in the app. With
+  no session active they do not change, and a window that has passed its reset time is hidden
+  until a session reports it again.
+- Limits: there is one set of figures, the latest reported, so sessions signed in to different
+  accounts overwrite each other. The per-model weekly limit shown in Claude's settings is not in
+  the status line input, so it is not shown. Other agents report nothing.
+
+See `src/shared/usage.ts`.
+
 ## Git branch
 
 Each grid tile and the focus header show the git state of the session's folder: the branch (or

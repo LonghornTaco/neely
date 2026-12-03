@@ -1321,6 +1321,42 @@ button:focus-visible {
   gap: 10px;
 }
 
+/* Claude account usage, beside the settings button. */
+.usage {
+  display: flex;
+  gap: 8px;
+  margin-right: 6px;
+}
+
+.usage-chip {
+  flex: none;
+  white-space: nowrap;
+  cursor: default;
+}
+
+/* A narrow window keeps the figures and drops the bars, so the status chips still fit. */
+@media (max-width: 1040px) {
+  .usage-chip .ctx-bar {
+    display: none;
+  }
+}
+
+.usage-chip .ctx-bar {
+  width: 44px;
+}
+
+.usage-chip .ctx-fill {
+  background: #5b9dff;
+}
+
+.usage-chip.ctx-warn .ctx-fill {
+  background: #f5a524;
+}
+
+.usage-chip.ctx-critical .ctx-fill {
+  background: #ff7a85;
+}
+
 .gear-button {
   width: 44px;
   height: 44px;

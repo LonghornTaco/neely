@@ -185,6 +185,19 @@ describe('status line relay', () => {
     expect(onStatus).not.toHaveBeenCalled()
   })
 
+  it('reports the account rate limits when the input carries them', async () => {
+    const onUsage = vi.fn()
+    const s = await startHookServer({ secret: SECRET, onEvent: vi.fn(), onUsage })
+    closer = s.close
+    const post = (body: object): Promise<unknown> =>
+      req(s.port, 'POST', '/status', good, Buffer.from(JSON.stringify(body)))
+    await post(input)
+    expect(onUsage).not.toHaveBeenCalled()
+    // the limits are read even when the context figures are missing
+    await post({ rate_limits: { seven_day: { used_percentage: 5, resets_at: 1738857600 } } })
+    expect(onUsage).toHaveBeenCalledWith({ sevenDay: { percent: 5, resetsAt: 1738857600000 } })
+  })
+
   it('needs the secret', async () => {
     const { port, onStatus } = await setupStatus()
     const bad = { ...good, 'X-AM-Secret': 'no' }

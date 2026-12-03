@@ -5,6 +5,7 @@ import { displayStatus, STATUS, STATUS_ORDER } from '../theme'
 import { useStore } from '../store'
 import { StatusDot } from './Tile'
 import { Launcher } from './Launcher'
+import { UsageMeter } from './UsageMeter'
 import { XIcon } from './XIcon'
 
 function ErrorBanner(): React.JSX.Element | null {
@@ -55,6 +56,7 @@ export function Toolbar(): React.JSX.Element {
         </div>
       </div>
       <div className="toolbar-right">
+        <UsageMeter />
         <button
           type="button"
           className="gear-button"

@@ -10,6 +10,7 @@ import { IPC } from '@shared/types'
 import { overallStatus } from '@shared/statusColors'
 import type { Settings } from '@shared/settings'
 import type { Status } from '@shared/types'
+import { mergeUsage, sameUsage, type AccountUsage } from '@shared/usage'
 import { statusIcon } from './appIcons'
 import { createClaudeAdapter, curlCanRelay, readUserStatusLine } from './adapters/claude'
 import { createCodexAdapter } from './adapters/codex'
@@ -49,6 +50,8 @@ let quitAsking = false
 /** Notifications on screen, kept so their click handlers stay alive until they are dismissed. */
 const openNotices = new Set<Notification>()
 let tray: Tray | null = null
+/** The Claude account's rate limits, as the sessions' status lines last reported them. */
+let accountUsage: AccountUsage | null = null
 /** The "still running in the tray" note is shown once per run. */
 let trayHintShown = false
 
@@ -311,7 +314,13 @@ async function startBackend(): Promise<void> {
   const server = await startHookServer({
     secret,
     onEvent: (e) => manager?.handleHook(e),
-    onStatus: (id, report) => manager?.handleStatus(id, report)
+    onStatus: (id, report) => manager?.handleStatus(id, report),
+    onUsage: (reported) => {
+      const next = mergeUsage(accountUsage, reported)
+      if (sameUsage(accountUsage, next)) return
+      accountUsage = next
+      sendToRenderer(mainWindow, IPC.usage, next)
+    }
   })
   hookServer = server
   const dataDir = app.getPath('userData')
@@ -364,7 +373,12 @@ async function startBackend(): Promise<void> {
   })
   tickTimer = setInterval(() => manager?.tick(), 1000)
 
-  registerIpc({ manager, configDir: dataDir, getWindow: () => mainWindow })
+  registerIpc({
+    manager,
+    configDir: dataDir,
+    getWindow: () => mainWindow,
+    getUsage: () => accountUsage
+  })
   registerConfirmReplies()
 }
 

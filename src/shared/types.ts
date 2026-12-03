@@ -49,6 +49,8 @@ export const IPC = {
   getSettings: 'settings:get',
   installedAgents: 'agents:installed',
   saveSettings: 'settings:save',
+  getUsage: 'usage:get',
+  usage: 'usage:updated',
   confirmAsk: 'ui:confirm',
   confirmReply: 'ui:confirm-reply'
 } as const

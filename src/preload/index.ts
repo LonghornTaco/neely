@@ -35,6 +35,8 @@ const am: AmApi = {
   onUpdated: (cb) => subscribe(IPC.updated, cb),
   onRemoved: (cb) => subscribe(IPC.removed, cb),
   onReveal: (cb) => subscribe(IPC.reveal, cb),
+  getUsage: () => ipcRenderer.invoke(IPC.getUsage),
+  onUsage: (cb) => subscribe(IPC.usage, cb),
   onConfirm: (cb) => subscribe(IPC.confirmAsk, cb),
   answerConfirm: (id, ok) => ipcRenderer.send(IPC.confirmReply, id, ok)
 }

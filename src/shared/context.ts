@@ -33,6 +33,11 @@ export function contextPercent(u: ContextUsage): number {
   return Math.max(0, Math.min(100, Math.round(pct)))
 }
 
+/** How pressing a meter's figure (0 to 100) is: amber from 75, red from 90. */
+export function meterLevel(percent: number): 'ok' | 'warn' | 'critical' {
+  return percent >= 90 ? 'critical' : percent >= 75 ? 'warn' : 'ok'
+}
+
 /** 950 -> "950", 47_300 -> "47k", 477_703 -> "478k", 1_240_000 -> "1.2M". */
 export function formatTokens(n: number): string {
   if (n < 1000) return String(Math.max(0, Math.round(n)))

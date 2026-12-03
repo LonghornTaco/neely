@@ -5,8 +5,22 @@ import {
   extractTranscriptPath,
   formatTokens,
   latestContext,
+  meterLevel,
   parseStatusLine
 } from './context'
+
+describe('meterLevel', () => {
+  it('is amber from 75 and red from 90', () => {
+    expect([0, 74, 75, 89, 90, 100].map(meterLevel)).toEqual([
+      'ok',
+      'ok',
+      'warn',
+      'warn',
+      'critical',
+      'critical'
+    ])
+  })
+})
 
 const reply = (usage: object, extra: object = {}): string =>
   JSON.stringify({ type: 'assistant', message: { model: 'claude-sonnet-5-5', usage }, ...extra })
