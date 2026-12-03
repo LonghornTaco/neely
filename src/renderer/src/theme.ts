@@ -1,5 +1,5 @@
-import { displayStatus, STATUS_COLOR, STATUS_ORDER } from '@shared/statusColors'
-import type { SessionInfo, Status } from '@shared/types'
+import { displayStatus, STATUS_COLOR, STATUS_ORDER, type Counted } from '@shared/statusColors'
+import type { Status } from '@shared/types'
 
 export { displayStatus, STATUS_ORDER }
 
@@ -19,7 +19,7 @@ export interface StatusLook {
 }
 
 /** How a session's status is drawn. An ended session reads "Ended" and looks idle. */
-export function statusLook(s: Pick<SessionInfo, 'status' | 'ended'>): StatusLook {
+export function statusLook(s: Counted): StatusLook {
   const st = displayStatus(s)
   return {
     label: s.ended ? 'Ended' : STATUS[st].label,

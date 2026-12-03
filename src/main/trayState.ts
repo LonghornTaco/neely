@@ -1,6 +1,4 @@
-import type { SessionInfo } from '@shared/types'
-
-type Counted = Pick<SessionInfo, 'status' | 'ended'>
+import { isBusyStatus, type Counted } from '@shared/statusColors'
 
 function live(sessions: Counted[]): Counted[] {
   return sessions.filter((s) => !s.ended)
@@ -28,7 +26,7 @@ export function quitWarning(appName: string, sessions: Counted[]): QuitWarning |
   const open = live(sessions)
   if (open.length === 0) return null
   const one = open.length === 1
-  const busy = open.filter((s) => s.status === 'working' || s.status === 'waiting').length
+  const busy = open.filter(isBusyStatus).length
   const count = one ? '1 session is open' : `${open.length} sessions are open`
   const busyNote =
     busy === 0

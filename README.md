@@ -244,6 +244,12 @@ Each session's status is a small state machine in `src/shared/status.ts`, fed by
    when hooks never arrive (disabled or blocked): if no hook has arrived 3 s after the first
    Enter you send, the session switches to output only until a hook does arrive.
 
+On top of that, a session with a subagent or background shell still running is shown and counted
+as Working, even between its own turns: on its tile, in the header counts, on the app icon, and
+as "busy" when closing it or quitting. Needs input still comes first. Notifications follow the
+session's own status, so "finished" is still announced when its turn ends. See `displayStatus`
+in `src/shared/statusColors.ts`.
+
 When the two disagree the app leans to Needs input, because showing Working or Idle while
 Claude is waiting for you is the failure that matters.
 

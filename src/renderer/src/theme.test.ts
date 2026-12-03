@@ -10,6 +10,23 @@ describe('displayStatus', () => {
     for (const st of ['idle', 'working', 'waiting', 'finished'] as const)
       expect(displayStatus({ status: st, ended: false })).toBe(st)
   })
+  it('a running subagent or shell makes it working, unless it needs input or has ended', () => {
+    const kid = (status: 'working' | 'finished') => ({
+      id: 'k',
+      type: 'shell',
+      description: '',
+      status,
+      startedAt: 0
+    })
+    const running = [kid('finished'), kid('working')]
+    expect(displayStatus({ status: 'idle', ended: false, subagents: running })).toBe('working')
+    expect(displayStatus({ status: 'finished', ended: false, subagents: running })).toBe('working')
+    expect(displayStatus({ status: 'waiting', ended: false, subagents: running })).toBe('waiting')
+    expect(displayStatus({ status: 'idle', ended: true, subagents: running })).toBe('idle')
+    expect(displayStatus({ status: 'idle', ended: false, subagents: [kid('finished')] })).toBe(
+      'idle'
+    )
+  })
 })
 
 describe('statusLook', () => {

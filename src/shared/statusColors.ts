@@ -7,11 +7,23 @@ export const STATUS_COLOR: Record<Status, string> = {
   idle: '#8A93A3'
 }
 
-type Counted = Pick<SessionInfo, 'status' | 'ended'>
+export type Counted = Pick<SessionInfo, 'status' | 'ended' | 'subagents'>
 
-/** The status a session is drawn and counted as: an ended session is idle. */
+/**
+ * The status a session is drawn and counted as. An ended session is idle. A session with a
+ * subagent or background shell still running is working, even between its own turns, unless it
+ * needs input: that comes first.
+ */
 export function displayStatus(s: Counted): Status {
-  return s.ended ? 'idle' : s.status
+  if (s.ended) return 'idle'
+  if (s.status === 'waiting') return 'waiting'
+  return s.subagents?.some((k) => k.status === 'working') ? 'working' : s.status
+}
+
+/** Something would be cut short if the session ended now: it is working or needs input. */
+export function isBusyStatus(s: Counted): boolean {
+  const status = displayStatus(s)
+  return status === 'working' || status === 'waiting'
 }
 
 /** Most urgent first: the order of the status chips, and what the app icon shows. */

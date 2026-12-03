@@ -4,6 +4,7 @@ import type { ShellTail } from './shells'
 import { sameGit, type GitInfo } from '@shared/git'
 import { arrange } from '@shared/order'
 import { shellKids, type ShellRecord } from '@shared/shells'
+import { isBusyStatus } from '@shared/statusColors'
 import { sameSubagents, type SubagentInfo, type TranscriptEntry } from '@shared/subagents'
 import { conversationIdOf, type SavedSession } from '@shared/settings'
 import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
@@ -479,7 +480,7 @@ export class SessionManager {
 
   isBusy(id: SessionId): boolean {
     const s = this.sessions.get(id)
-    return !!s && !s.info.ended && (s.info.status === 'working' || s.info.status === 'waiting')
+    return !!s && isBusyStatus(s.info)
   }
 
   hasBusy(): boolean {
