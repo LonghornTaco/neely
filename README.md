@@ -16,11 +16,11 @@ side by side.
 - PowerShell 7 (`pwsh`) is used when installed, otherwise Windows PowerShell.
 - Node.js and npm.
 
-### macOS (experimental)
+### macOS
 
-The app also runs from source on macOS; there is no packaged Mac build yet. It needs `claude`
-(or another supported agent) on the `PATH` of your login shell, plus Node.js and npm. What is
-different there:
+The app also runs on macOS, from source or as a packaged app (see Build). It needs `claude`
+(or another supported agent) on the `PATH` of your login shell; Node.js and npm are only needed
+to build it. What is different there:
 
 - Sessions run in your own shell (`$SHELL`, zsh by default), started as a login shell so your
   profile applies. When the agent exits you are left in that shell, as on Windows.
@@ -49,10 +49,17 @@ Electron. It also needs the Visual Studio C++ build tools, which are not require
 npm run build        # typecheck, then build main, preload and renderer into out/
 npm start            # run the built app (electron-vite preview)
 npm run build:win    # build, then package an installer with electron-builder (untested)
+npm run build:mac    # build, then package dist/mac-arm64/neely.app and a .dmg
 ```
 
-`build:win` (and `electron-builder.yml`) has not been run or checked for v1; only the
-development and `out/` builds are tested.
+`build:mac` makes an app for this machine: it is signed with whatever signing certificate is in
+your keychain and is not notarized, so it is not meant to be handed to other people. To install
+it, copy `dist/mac-arm64/neely.app` to `/Applications` (or open the `.dmg` and drag it there).
+The packaged app and `npm run dev` share one settings folder and only one copy runs at a time,
+so quit one before starting the other.
+
+`build:win` has not been run or checked for v1; on Windows only the development and `out/`
+builds are tested.
 
 Checks: `npm test` (unit tests, vitest), `npm run typecheck`, `npm run lint`.
 
