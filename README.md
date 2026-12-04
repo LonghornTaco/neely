@@ -144,10 +144,10 @@ Clicking the notification brings the window forward and opens that session.
 
 The logic is in `src/main/notifier.ts`.
 
-The title bar shows a build number, for example `0.0.34`: major and minor come from
-`package.json`, and the last part is the number of git commits, so each commit is one build
-higher. A `+` after it means the build included uncommitted changes. Hovering it shows the
-commit hash.
+The title bar shows the version from `package.json`, for example `1.0.0`. Hovering it shows the
+build number and the commit hash, for example "Build 50, commit 6f8ab6e". The build number is
+the number of git commits, so each commit is one build higher; a `+` after it means the build
+included uncommitted changes.
 
 ## Reordering tiles
 

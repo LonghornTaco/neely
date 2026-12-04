@@ -34,12 +34,12 @@ function TitleBar(): React.JSX.Element {
         <span
           className="app-build"
           title={
-            __APP_COMMIT__
+            __APP_BUILD__
               ? `Build ${__APP_BUILD__}, commit ${__APP_COMMIT__}`
-              : `Build ${__APP_BUILD__}`
+              : `Version ${__APP_VERSION__}`
           }
         >
-          {__APP_BUILD__}
+          {__APP_VERSION__}
         </span>
       </div>
     </div>
