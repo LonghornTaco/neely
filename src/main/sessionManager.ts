@@ -62,6 +62,8 @@ export const EXIT_KEYS = ['\x03', '\x03', '\x03']
 export const EXIT_KEY_GAP_MS = 150
 /** How long the agent then gets to leave before its processes are killed (it takes about 2 s). */
 export const EXIT_GRACE_MS = 3000
+/** After a session's processes are killed, its pty gets this long to report the exit. */
+export const EXIT_SETTLE_MS = 1000
 
 export interface SessionManagerDeps {
   ptyFactory: PtyFactory
@@ -144,6 +146,14 @@ export class SessionManager {
   private closingAll = false
   /** Sessions already removed whose processes are still being ended. */
   private ending = new Set<Promise<void>>()
+  /**
+   * The kill under way, and those queued behind it. Sessions are killed one at a time, and the
+   * next only after the pty of the one before has exited. node-pty 1.1.0 changes its list of
+   * open ptys from the thread that notices each exit, with nothing guarding the list, so two
+   * ptys exiting at the same moment crash the app (seen on quit: "Assertion failed ...
+   * remove_pty_baton"). Fixed upstream after 1.1.0; this can go when node-pty is updated.
+   */
+  private killing: Promise<void> = Promise.resolve()
   /** The session closed last, so that the close can be undone; `ended` settles once it is gone. */
   private lastClosed?: { id: SessionId; saved: SavedSession; ended: Promise<void> }
 
@@ -464,6 +474,14 @@ export class SessionManager {
 
   private async end(s: Session): Promise<void> {
     await this.askToExit(s)
+    // One at a time, each after the one before it has exited: see `killing`.
+    const kill = this.killing.then(() => this.kill(s))
+    this.killing = kill.catch(() => undefined)
+    await kill
+  }
+
+  /** Kills what is left of the session's processes, then waits a moment for its pty to exit. */
+  private async kill(s: Session): Promise<void> {
     try {
       await this.deps.killTree(s.pty.pid)
     } catch (err) {
@@ -473,17 +491,27 @@ export class SessionManager {
         // best effort: the killTree error is the one that matters
       }
       throw err
+    } finally {
+      if (!s.gone) await Promise.race([this.whenGone(s), this.wait(EXIT_SETTLE_MS)])
     }
+  }
+
+  private wait(ms: number): Promise<void> {
+    return this.deps.wait?.(ms) ?? new Promise<void>((resolve) => setTimeout(resolve, ms))
+  }
+
+  /** Resolves once the session's pty has exited. */
+  private whenGone(s: Session): Promise<void> {
+    return new Promise<void>((resolve) => {
+      s.onGone = resolve
+      if (s.gone) resolve()
+    })
   }
 
   /** Sends the exit keys, then waits out the grace period; returns early once the pty has exited. */
   private async askToExit(s: Session): Promise<void> {
-    const wait =
-      this.deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
-    const gone = new Promise<void>((resolve) => {
-      s.onGone = resolve
-      if (s.gone) resolve()
-    })
+    const wait = (ms: number): Promise<void> => this.wait(ms)
+    const gone = this.whenGone(s)
     const ask = async (): Promise<void> => {
       for (const key of EXIT_KEYS) {
         if (s.gone) return

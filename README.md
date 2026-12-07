@@ -393,7 +393,11 @@ Closing a tile removes it at once. Behind it the agent is first asked to quit (C
 times, 150 ms apart), given 3 s to leave, and then whatever is left of its process tree is
 killed. A Claude Code session at its prompt quits on its own in about 2 s, which lets it release
 Remote Control and its entry in Claude's session registry; one that does not quit in time is
-killed as before. Quitting the app does the same for every session, so it takes about 3 s.
+killed as before. Quitting the app does the same for every session: they are all asked to quit
+together, then killed one at a time, each after the one before has exited, so it takes about 3 s
+plus a moment per session. One at a time is deliberate: node-pty 1.1.0 crashes the app when two
+terminals exit in the same instant ("Assertion failed ... remove_pty_baton"). That is fixed in
+node-pty 1.2.0, which is still in beta; see `killing` in `src/main/sessionManager.ts`.
 
 For 10 s after a close, a notice ("Closed mcc", at the bottom of the grid or under the header of
 a focused session) offers "Reopen". It

@@ -5,6 +5,7 @@ import {
   CONTEXT_READ_DELAY_MS,
   EXIT_GRACE_MS,
   EXIT_KEY_GAP_MS,
+  EXIT_SETTLE_MS,
   GIT_POLL_MS,
   SUBAGENT_POLL_MS,
   SessionManager,
@@ -222,8 +223,55 @@ describe('SessionManager', () => {
       `wait ${EXIT_KEY_GAP_MS}`,
       `wait ${EXIT_KEY_GAP_MS}`,
       `wait ${EXIT_GRACE_MS}`,
-      'kill'
+      'kill',
+      `wait ${EXIT_SETTLE_MS}`
     ])
+  })
+
+  // node-pty 1.1.0 crashes the whole app when two terminals exit in the same instant (its list
+  // of open terminals is changed from several threads at once), and quitting used to end every
+  // session together.
+  it('closeAll() ends the sessions one at a time: each has exited before the next is killed', async () => {
+    for (let i = 0; i < 3; i++) c.m.launch(dir, 'new', 80, 24)
+    c.ptys.forEach((p, i) => (p.pid = 100 + i))
+    // the exit is noticed a moment after the kill returns
+    c.deps.killTree.mockImplementation(async (pid: number) => {
+      c.events.push(`kill ${pid}`)
+      setTimeout(() => {
+        c.events.push(`exit ${pid}`)
+        c.ptys[pid - 100].exitCb()
+      }, 5)
+    })
+    c.deps.wait.mockImplementation(
+      (ms: number) => new Promise<void>((resolve) => (ms === EXIT_SETTLE_MS ? undefined : resolve()))
+    )
+    await c.m.closeAll()
+    expect(c.events.filter((e) => e !== 'removed')).toEqual([
+      'kill 100',
+      'exit 100',
+      'kill 101',
+      'exit 101',
+      'kill 102',
+      'exit 102'
+    ])
+  })
+
+  it('a session that does not exit after its kill holds up the next one only for a moment', async () => {
+    c.m.launch(dir, 'new', 80, 24)
+    c.m.launch(dir, 'new', 80, 24)
+    await c.m.closeAll() // no pty ever reports its exit; the settle wait runs out
+    expect(c.deps.killTree).toHaveBeenCalledTimes(2)
+    expect(c.deps.wait).toHaveBeenCalledWith(EXIT_SETTLE_MS)
+  })
+
+  it('a kill that fails does not stop the sessions behind it from being ended', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    c.m.launch(dir, 'new', 80, 24)
+    c.m.launch(dir, 'new', 80, 24)
+    c.deps.killTree.mockRejectedValueOnce(new Error('boom'))
+    await c.m.closeAll()
+    expect(c.deps.killTree).toHaveBeenCalledTimes(2)
+    err.mockRestore()
   })
 
   it('close() stops waiting as soon as the pty exits', async () => {
