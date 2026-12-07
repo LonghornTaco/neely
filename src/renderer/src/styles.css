@@ -471,11 +471,42 @@ button:focus-visible {
   visibility: hidden;
 }
 
-.focus-header-left {
+/* The session the header is about: name, state, and its close button at the far end. */
+.focus-session {
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   gap: 14px;
   min-width: 0;
+}
+
+/* When the row is short the path gives way first, not the name. */
+.focus-session .focus-name {
+  flex-shrink: 0;
+  max-width: 60%;
+}
+
+.focus-session .header-close {
+  flex: none;
+  margin-left: auto;
+}
+
+/* Split: the header is two halves, each over one pane (same 16 gap as the panes). */
+.focus-header.split {
+  gap: 16px;
+}
+
+.focus-half {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.focus-header .layout-buttons {
+  flex: none;
+  margin-left: auto;
 }
 
 .back-button {
@@ -889,13 +920,6 @@ button:focus-visible {
 .tile:hover .tile-close,
 .tile:focus-within .tile-close {
   opacity: 1;
-}
-
-.focus-header-right {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .header-close {

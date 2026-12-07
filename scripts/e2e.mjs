@@ -1473,6 +1473,35 @@ steps.strip = async (r) => {
   if (r.reopenedAt !== r.slotsViewingFirst[second])
     throw new Error('the reopened session is not back in its place')
   if (r.noticeAfterReopen) throw new Error('the undo notice stayed after the reopen')
+
+  // split: the header names the active session above its own pane
+  await click('[aria-label="Dock left"]')
+  await sleep(800)
+  await pickTile(third)
+  const header = () =>
+    js(`(() => {
+      const x = (el) => (el ? Math.round(el.getBoundingClientRect().x) : null)
+      const pane = (id) => document.querySelector('.tile.role-pane[data-session="' + id + '"]')
+      return {
+        nameX: x(document.querySelector('.focus-name')),
+        closeX: x(document.querySelector('.header-close')),
+        leftX: x(pane(${JSON.stringify(first)})),
+        rightX: x(pane(${JSON.stringify(third)})),
+        labels: [...document.querySelectorAll('.viewing-label')].map((el) => el.textContent)
+      }
+    })()`)
+  r.headerRightActive = await header()
+  r.shotSplitRight = await shoot('split-right-active')
+  await click(`.viewing-tile[data-viewing="${first}"] .tile-hit`)
+  await sleep(600)
+  r.headerLeftActive = await header()
+  r.shotSplitLeft = await shoot('split-left-active')
+  const over = (h, side) =>
+    side === 'right'
+      ? h.nameX >= h.rightX && h.closeX >= h.rightX
+      : h.nameX < h.rightX && h.closeX < h.rightX
+  if (!over(r.headerRightActive, 'right') || !over(r.headerLeftActive, 'left'))
+    throw new Error('the header is not above the active pane')
 }
 
 // ---------------------------------------------------------------------------------------------
