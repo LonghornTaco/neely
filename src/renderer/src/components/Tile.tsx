@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SessionId, SessionInfo, Side } from '@shared/types'
 import { formatAge } from '@shared/status'
-import { coverScale, innerSize, screenPad, type Placement } from '../geometry'
+import { coverScale, innerSize, screenPad, type Placement, type Role } from '../geometry'
 import { terminals } from '../terminal/registry'
-import { ringFor, statusLook } from '../theme'
+import { ringFor, statusLook, type StatusLook } from '../theme'
 import { useStore } from '../store'
 import { AgentIcon } from './AgentIcon'
 import { CloseButton } from './CloseButton'
@@ -36,6 +36,43 @@ function boxSettled(el: HTMLElement): Promise<void> {
     .getAnimations()
     .filter((a) => a instanceof CSSTransition && BOX_PROPS.has(a.transitionProperty))
   return Promise.all(running.map((a) => a.finished)).then(() => undefined)
+}
+
+/** The info under a tile's terminal: name, status and (space allowing) git state and context. */
+export function TileFooter({
+  info,
+  look,
+  role,
+  height,
+  width
+}: {
+  info: SessionInfo
+  look: StatusLook
+  role: Role
+  height: number
+  /** The tile's width: a narrow strip tile drops the status label. */
+  width: number
+}): React.JSX.Element {
+  const isStrip = role === 'strip'
+  const showLabel = !isStrip || width >= STRIP_LABEL_MIN_W
+  return (
+    <div className="tile-footer" style={{ height, padding: `0 ${isStrip ? 10 : 14}px` }}>
+      <div className="tile-row">
+        <span className="tile-name">{info.dirName}</span>
+      </div>
+      {role === 'tile' && <GitLine git={info.git} />}
+      <div className="tile-row tile-status">
+        <StatusDot color={look.color} pulse={look.pulse} />
+        {showLabel && (
+          <span className="tile-label" style={{ color: look.color }}>
+            {look.label}
+          </span>
+        )}
+        {!isStrip && <Age since={info.statusSince} />}
+        {(!isStrip || showLabel) && <ContextMeter usage={info.context} compact={isStrip} />}
+      </div>
+    </div>
+  )
 }
 
 interface Props {
@@ -73,6 +110,7 @@ export function Tile({
   const boxRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const dispatchLayout = useStore((s) => s.dispatchLayout)
+  const activatePane = useStore((s) => s.activatePane)
   const fitPane = useStore((s) => s.fitPane)
   const toggleFamily = useStore((s) => s.toggleFamily)
   const familyOpen = useStore((s) => s.family?.parent === id)
@@ -114,12 +152,9 @@ export function Tile({
   const pad = screenPad(role)
   const scale = isPane ? 1 : coverScale(natural, inner)
   const isStrip = role === 'strip'
-  const showLabel = !isStrip || rect.w >= STRIP_LABEL_MIN_W
 
   const onPaneMouseDown = (): void => {
-    if (!splitSide || active) return
-    dispatchLayout({ type: 'activate', side: splitSide })
-    window.am.notifyFocused(id) // a finished session the user clicks into turns idle
+    if (splitSide) activatePane(splitSide)
   }
   const onDragOver = (e: React.DragEvent): void => {
     if (!isPane) return
@@ -169,25 +204,9 @@ export function Tile({
             }}
           />
         </div>
-        <div
-          className="tile-footer"
-          style={{ height: footer, padding: `0 ${isStrip ? 10 : 14}px` }}
-        >
-          <div className="tile-row">
-            <span className="tile-name">{info.dirName}</span>
-          </div>
-          {role === 'tile' && <GitLine git={info.git} />}
-          <div className="tile-row tile-status">
-            <StatusDot color={look.color} pulse={look.pulse} />
-            {showLabel && (
-              <span className="tile-label" style={{ color: look.color }}>
-                {look.label}
-              </span>
-            )}
-            {!isStrip && <Age since={info.statusSince} />}
-            {(!isStrip || showLabel) && <ContextMeter usage={info.context} compact={isStrip} />}
-          </div>
-        </div>
+        {/* split pane with subagents: their row is drawn over this space */}
+        <div className="tile-reserved" style={{ height: placement.reserved ?? 0 }} />
+        <TileFooter info={info} look={look} role={role} height={footer} width={rect.w} />
       </div>
       {!isPane && (
         <button

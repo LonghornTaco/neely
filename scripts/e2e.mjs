@@ -1412,6 +1412,69 @@ steps.closeOne = async (r) => {
   r.tilesAfter = await js(`document.querySelectorAll('.tile').length`)
 }
 
+/**
+ * The strip under a focused session: every session keeps its slot whichever one is viewed, the
+ * viewed one's slot is a marker without a close button, and a close can be undone from the
+ * notice. Sends no prompt (the sessions sit at their first screen). Run with --steps=strip.
+ */
+steps.strip = async (r) => {
+  const ids = []
+  for (let i = 0; i < 3; i++) {
+    ids.push(await launch('alpha'))
+    await sleep(1500)
+  }
+  const [first, second, third] = ids
+  /** Where each session's strip slot is: its strip tile, or its marker while it is viewed. */
+  const slots = () =>
+    js(`(() => {
+      const out = {}
+      for (const el of document.querySelectorAll('.tile.role-strip')) out[el.dataset.session] = Math.round(el.getBoundingClientRect().x)
+      for (const el of document.querySelectorAll('.viewing-tile')) out[el.dataset.viewing] = Math.round(el.getBoundingClientRect().x)
+      return out
+    })()`)
+  const viewed = () =>
+    js(`[...document.querySelectorAll('.viewing-tile')].map((el) => el.dataset.viewing)`)
+
+  r.viewedAfterLaunch = await viewed()
+  r.slotsViewingThird = await slots()
+  r.shotThird = await shoot('strip-viewing-third')
+  await pickTile(first)
+  r.viewedAfterPick = await viewed()
+  r.slotsViewingFirst = await slots()
+  r.markerLabel = await js(`document.querySelector('.viewing-tile .viewing-label')?.textContent`)
+  r.markerHasClose = await js(`!!document.querySelector('.viewing-tile .tile-close')`)
+  r.shotFirst = await shoot('strip-viewing-first')
+  const same = (a, b) => ids.every((id) => typeof a[id] === 'number' && a[id] === b[id])
+  if (r.viewedAfterLaunch.join() !== third || r.viewedAfterPick.join() !== first)
+    throw new Error('the viewed session is not the one marked in the strip')
+  if (!same(r.slotsViewingThird, r.slotsViewingFirst))
+    throw new Error('strip slots moved when another session was picked')
+  if (r.markerHasClose) throw new Error('the viewed slot has a close button')
+
+  // close the middle one from the strip, then undo
+  await click(`.tile[data-session="${second}"] .tile-close`)
+  await sleep(600)
+  r.noticeText = await js(`document.querySelector('.undo-close .undo-text')?.textContent ?? null`)
+  r.tilesAfterClose = await js(`document.querySelectorAll('.tile').length`)
+  r.shotClosed = await shoot('strip-closed-notice')
+  if (!r.noticeText || r.tilesAfterClose !== 2) throw new Error('no undo notice after a close')
+  await click('.undo-close .undo-action')
+  const back = await waitFor(
+    async () => (await js(`document.querySelectorAll('.tile').length`)) === 3,
+    15000
+  )
+  if (!back) throw new Error('the closed session did not come back')
+  await sleep(1200)
+  r.noticeAfterReopen = await js(`!!document.querySelector('.undo-close')`)
+  r.slotsAfterReopen = await slots()
+  const reopened = Object.keys(r.slotsAfterReopen).find((id) => !ids.includes(id))
+  r.reopenedAt = r.slotsAfterReopen[reopened]
+  r.shotReopened = await shoot('strip-reopened')
+  if (r.reopenedAt !== r.slotsViewingFirst[second])
+    throw new Error('the reopened session is not back in its place')
+  if (r.noticeAfterReopen) throw new Error('the undo notice stayed after the reopen')
+}
+
 // ---------------------------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------------------------
@@ -1431,10 +1494,11 @@ const ORDER = [
   'split',
   'eight',
   'reducedMotion',
-  'closeOne'
+  'closeOne',
+  'strip'
 ]
 // Run only when named in --steps: the full run already checks history through historyResumePlain.
-const OPTIONAL = ['smoke', 'transcript']
+const OPTIONAL = ['smoke', 'transcript', 'strip']
 const wanted = smoke
   ? ['smoke']
   : argSteps

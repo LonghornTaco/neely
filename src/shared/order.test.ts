@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { arrange, moveTo } from './order'
+import { arrange, moveTo, placeAt } from './order'
+
+describe('placeAt', () => {
+  it('puts an item at a place, wherever it was before', () => {
+    expect(placeAt(['a', 'b', 'c', 'x'], 'x', 1)).toEqual(['a', 'x', 'b', 'c'])
+    expect(placeAt(['a', 'b', 'c'], 'x', 0)).toEqual(['x', 'a', 'b', 'c'])
+  })
+  it('keeps to the ends of the list', () => {
+    expect(placeAt(['a', 'b', 'x'], 'x', 9)).toEqual(['a', 'b', 'x'])
+    expect(placeAt(['a', 'x', 'b'], 'x', -1)).toEqual(['x', 'a', 'b'])
+  })
+})
 
 describe('moveTo', () => {
   const order = ['a', 'b', 'c', 'd']

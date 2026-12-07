@@ -30,7 +30,9 @@ async function readMeta(file: string): Promise<Meta> {
 /**
  * The subagents of the session whose transcript is `transcriptPath`, oldest first. Claude Code
  * keeps each one next to the transcript as `<session>/subagents/agent-<id>.jsonl` with a
- * `.meta.json` beside it. Only those started at or after `since` are returned, so a resumed
+ * `.meta.json` beside it, which says once it has stopped. That is reported as `finished`, though
+ * an agent also stops while it waits on background work of its own: the caller decides which
+ * ones are still children. Only those started at or after `since` are returned, so a resumed
  * session does not show the children of its earlier runs. Read-only; a missing folder is empty.
  */
 export async function listSubagents(

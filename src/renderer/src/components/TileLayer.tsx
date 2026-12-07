@@ -9,6 +9,8 @@ import { FocusHeader } from './FocusHeader'
 import { EmptySlot } from './EmptySlot'
 import { ChildColumn, FamilyPanel } from './Subagents'
 import { useTileDrag } from './useTileDrag'
+import { ViewingTile } from './ViewingTile'
+import { UndoClose } from './UndoClose'
 
 const RESIZE_SETTLE_MS = 100
 
@@ -98,13 +100,9 @@ export function TileLayer(): React.JSX.Element {
     open: familyParent?.id ?? null,
     reading: selectedKid !== null
   }
-  const { byId, emptySlot, contentHeight, familyPanel, childColumn, reader } = computePlacements(
-    layout,
-    order,
-    area,
-    kidsView
-  )
-  const { drag, onGrab, onNudge } = useTileDrag(contentRef, { order, byId, offsetY })
+  const { byId, viewing, emptySlot, contentHeight, familyPanel, childColumn, reader, childRows } =
+    computePlacements(layout, order, area, kidsView)
+  const { drag, onGrab, onNudge } = useTileDrag(contentRef, { order, byId, viewing, offsetY })
   const focused = layout.mode === 'full' ? sessions[layout.id] : undefined
   const innerHeight = isGrid ? contentHeight : Math.max(contentHeight, offsetY + area.h)
 
@@ -118,6 +116,22 @@ export function TileLayer(): React.JSX.Element {
         }}
       >
         <div ref={contentRef} className="stage-content" style={{ height: innerHeight }}>
+          {order.map((id) => {
+            const info = sessions[id]
+            const placement = viewing[id]
+            if (!info || !placement || placement.hidden) return null
+            const side = sideOf(layout, id)
+            return (
+              <ViewingTile
+                key={id}
+                info={info}
+                placement={placement}
+                side={side}
+                active={side === null || (layout.mode === 'split' && side === layout.active)}
+                offsetY={offsetY}
+              />
+            )
+          })}
           {order.map((id) => {
             const info = sessions[id]
             const placement = byId[id]
@@ -141,6 +155,20 @@ export function TileLayer(): React.JSX.Element {
           {familyPanel && familyParent && (
             <FamilyPanel parent={familyParent} rect={familyPanel} selectedId={selectedKid} />
           )}
+          {childRows.map(({ id, row, reader: over }) => {
+            const parent = sessions[id]
+            return parent ? (
+              <ChildColumn
+                key={id}
+                parent={parent}
+                column={row}
+                reader={over}
+                selectedId={id === familyParent?.id ? selectedKid : null}
+                offsetY={offsetY}
+                row
+              />
+            ) : null
+          })}
           {childColumn && focused && (
             <ChildColumn
               parent={focused}
@@ -160,6 +188,7 @@ export function TileLayer(): React.JSX.Element {
         />
       )}
       <FocusHeader />
+      <UndoClose />
     </div>
   )
 }

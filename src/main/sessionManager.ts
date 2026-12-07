@@ -5,7 +5,12 @@ import { sameGit, type GitInfo } from '@shared/git'
 import { arrange } from '@shared/order'
 import { shellKids, type ShellRecord } from '@shared/shells'
 import { isBusyStatus } from '@shared/statusColors'
-import { sameSubagents, type SubagentInfo, type TranscriptEntry } from '@shared/subagents'
+import {
+  runningSubagents,
+  sameSubagents,
+  type SubagentInfo,
+  type TranscriptEntry
+} from '@shared/subagents'
 import { conversationIdOf, type SavedSession } from '@shared/settings'
 import type { DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
 import { initialStatus, reduceStatus, type StatusEvent, type StatusState } from '@shared/status'
@@ -123,12 +128,24 @@ interface Session {
   shellsReading?: boolean
 }
 
+/** What it takes to open the session again: its folder, agent and (once known) conversation. */
+function savedOf(s: Session): SavedSession {
+  return {
+    dirName: s.info.dirName,
+    dirPath: s.info.dirPath,
+    agent: s.adapter.id,
+    ...(s.conversationId ? { conversationId: s.conversationId } : {})
+  }
+}
+
 export class SessionManager {
   private sessions = new Map<SessionId, Session>()
   /** Set while the app shuts down: closing everything must not empty the saved list. */
   private closingAll = false
   /** Sessions already removed whose processes are still being ended. */
   private ending = new Set<Promise<void>>()
+  /** The session closed last, so that the close can be undone; `ended` settles once it is gone. */
+  private lastClosed?: { id: SessionId; saved: SavedSession; ended: Promise<void> }
 
   constructor(private deps: SessionManagerDeps) {}
 
@@ -183,18 +200,13 @@ export class SessionManager {
       session.gone = true
       session.onGone?.()
       if (this.sessions.get(id) !== session || session.info.ended) return
-      // its children died with it: no subagent is left running, and its shells are gone
-      const subagents = session.info.subagents
-        ?.filter((k) => k.kind !== 'shell')
-        .map((k) =>
-          k.status === 'working' ? { ...k, status: 'finished' as const, endedAt: d.now() } : k
-        )
       session.info = {
         ...session.info,
         ended: true,
         status: 'idle',
         statusSince: d.now(),
-        ...(subagents ? { subagents } : {})
+        // its children died with it: no subagent or shell is left running
+        ...(session.info.subagents ? { subagents: [] } : {})
       }
       d.emitUpdated({ ...session.info })
       this.savedChanged()
@@ -206,14 +218,36 @@ export class SessionManager {
 
   /** The sessions to reopen next time: the live ones, in tile order. */
   saved(): SavedSession[] {
-    return [...this.sessions.values()]
-      .filter((s) => !s.info.ended)
-      .map((s) => ({
-        dirName: s.info.dirName,
-        dirPath: s.info.dirPath,
-        agent: s.adapter.id,
-        ...(s.conversationId ? { conversationId: s.conversationId } : {})
-      }))
+    return [...this.sessions.values()].filter((s) => !s.info.ended).map(savedOf)
+  }
+
+  /**
+   * Opens a session as it was saved: in its folder, with its agent, in its conversation if that
+   * is known and as a new session if not. Used by restore and by undoing a close.
+   */
+  launchSaved(s: SavedSession, cols: number, rows: number): SessionInfo {
+    return this.launch(
+      { name: s.dirName, path: s.dirPath },
+      s.conversationId ? 'resume' : 'new',
+      cols,
+      rows,
+      s.conversationId,
+      s.agent
+    )
+  }
+
+  /**
+   * Undoes the last close, if `id` is the session that was closed last: it is opened again as it
+   * was saved, once its old processes have ended (two agents must not write one conversation).
+   * Works once; null when there is nothing to undo.
+   */
+  async reopen(id: SessionId, cols: number, rows: number): Promise<SessionInfo | null> {
+    const closed = this.lastClosed
+    if (!closed || closed.id !== id) return null
+    this.lastClosed = undefined
+    await closed.ended.catch(() => undefined)
+    if (this.closingAll) return null
+    return this.launchSaved(closed.saved, cols, rows)
   }
 
   /** Puts the sessions in the user's tile order: the order they are listed, saved and reopened in. */
@@ -341,9 +375,11 @@ export class SessionManager {
   /** A session's children are its subagents and its background shells, oldest first. */
   private publishKids(s: Session): void {
     if (s.info.ended) return
-    const kids = [...(s.agentKids ?? []), ...(s.shellTail ? shellKids(s.shellTail.scan) : [])].sort(
-      (a, b) => a.startedAt - b.startedAt
-    )
+    const scan = s.shellTail?.scan
+    const kids = [
+      ...runningSubagents(s.agentKids ?? [], scan?.waiting),
+      ...(scan ? shellKids(scan) : [])
+    ].sort((a, b) => a.startedAt - b.startedAt)
     if (sameSubagents(s.info.subagents, kids)) return
     s.info = { ...s.info, subagents: kids }
     this.deps.emitUpdated({ ...s.info })
@@ -415,8 +451,9 @@ export class SessionManager {
     this.sessions.delete(id)
     this.deps.emitRemoved(id)
     this.savedChanged()
+    const done = wasLive ? this.end(s) : Promise.resolve()
+    if (!this.closingAll) this.lastClosed = { id, saved: savedOf(s), ended: done }
     if (!wasLive) return
-    const done = this.end(s)
     this.ending.add(done)
     try {
       await done
@@ -464,6 +501,7 @@ export class SessionManager {
 
   async closeAll(): Promise<void> {
     this.closingAll = true
+    this.lastClosed = undefined
     const results = await Promise.allSettled([
       ...[...this.sessions.keys()].map((id) => this.close(id)),
       // sessions closed a moment ago may still be ending

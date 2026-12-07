@@ -13,6 +13,8 @@ export interface Placement {
   role: Role
   /** Height of the info footer under the terminal (0 on a full pane). */
   footer: number
+  /** Split pane with subagents: height kept free between terminal and footer for their row. */
+  reserved?: number
   /** A strip tile that does not fit across the window: not drawn, not focusable. */
   hidden?: boolean
 }
@@ -30,6 +32,11 @@ export interface KidsView {
 }
 export interface Placements {
   byId: Record<SessionId, Placement>
+  /**
+   * Focus: the strip slot of each session shown as a pane. Every session keeps a slot, so the
+   * strip does not rearrange when another session is picked; the slot holds a marker meanwhile.
+   */
+  viewing: Record<SessionId, Placement>
   emptySlot: { side: Side; rect: Rect } | null
   contentHeight: number
   /** Grid: the panel under the opened family's row. */
@@ -38,6 +45,11 @@ export interface Placements {
   childColumn: Rect | null
   /** Full focus: the read-only transcript docked beside the pane. */
   reader: Rect | null
+  /**
+   * Split: for each pane whose session has subagents, the row of child tiles above its footer,
+   * and (while one of them is being read) the transcript, which covers that pane's terminal.
+   */
+  childRows: { id: SessionId; row: Rect; reader: Rect | null }[]
 }
 
 // All values from the mockup (GridFocus). `area` is the region below the title bar and toolbar.
@@ -80,6 +92,8 @@ export const CHILD_TILE_W = 132
 const CHILD_COL_W = CHILD_TILE_W + 4
 const CHILD_COL_GAP = 10
 const READER_GAP = 16
+/** Split: a row of compact child tiles (48 high with a 2 px margin for the ring) and 6 around. */
+const CHILD_ROW_H = 64
 
 const FOOTER = { tile: 88, strip: 46, split: 48, full: 0 } as const
 /** Inset between a tile's screen edge and the (scaled) terminal inside it. */
@@ -94,7 +108,7 @@ export function innerSize(p: Placement): { width: number; height: number } {
   const pad = SCREEN_PAD[p.role]
   return {
     width: Math.max(1, p.rect.w - 2 * pad),
-    height: Math.max(1, p.rect.h - p.footer - 2 * pad)
+    height: Math.max(1, p.rect.h - p.footer - (p.reserved ?? 0) - 2 * pad)
   }
 }
 
@@ -184,9 +198,11 @@ export function computePlacements(
   if (layout.mode === 'grid')
     return {
       ...gridPlacements(order, area, kids),
+      viewing: {},
       emptySlot: null,
       childColumn: null,
-      reader: null
+      reader: null,
+      childRows: []
     }
 
   const byId: Record<SessionId, Placement> = {}
@@ -194,6 +210,7 @@ export function computePlacements(
   let emptySlot: { side: Side; rect: Rect } | null = null
   let childColumn: Rect | null = null
   let reader: Rect | null = null
+  const childRows: Placements['childRows'] = []
 
   if (layout.mode === 'full') {
     if (known.has(layout.id)) {
@@ -215,13 +232,27 @@ export function computePlacements(
       const id = layout[side]
       const rect = paneRect('split', side, area)
       if (id === null) emptySlot = { side, rect }
-      else if (known.has(id)) byId[id] = { rect, role: 'pane', footer: FOOTER.split }
+      else if (known.has(id)) {
+        byId[id] = { rect, role: 'pane', footer: FOOTER.split }
+        if (!kids?.withKids.has(id)) continue
+        // The pane keeps its place; its terminal gives up the height of the row.
+        byId[id].reserved = CHILD_ROW_H
+        const y = rect.y + rect.h - FOOTER.split - CHILD_ROW_H
+        childRows.push({
+          id,
+          row: { x: rect.x, y, w: rect.w, h: CHILD_ROW_H },
+          reader:
+            kids.open === id && kids.reading
+              ? { x: rect.x, y: rect.y, w: rect.w, h: y - rect.y }
+              : null
+        })
+      }
     }
   }
 
   const shown = new Set(paneIds(layout))
-  const strip = order.filter((id) => !shown.has(id))
-  const n = strip.length
+  const viewing: Record<SessionId, Placement> = {}
+  const n = order.length
   const room = area.w - 2 * SIDE
   const w = Math.min(
     STRIP_W,
@@ -230,19 +261,30 @@ export function computePlacements(
   // how many tiles of width w fit across: k * w + (k - 1) * gap <= room
   const fits = Math.max(1, Math.floor((room + STRIP_GAP) / (w + STRIP_GAP)))
   const y = stripTop(area)
-  strip.forEach((id, i) => {
+  order.forEach((id, i) => {
     const hidden = i >= fits
     // hidden tiles sit on the last visible slot so nothing extends past the stage edge
     const slot = hidden ? fits - 1 : i
-    byId[id] = {
+    const placement: Placement = {
       rect: { x: SIDE + slot * (w + STRIP_GAP), y, w, h: STRIP_H },
       role: 'strip',
       footer: FOOTER.strip,
       ...(hidden ? { hidden: true } : {})
     }
+    if (shown.has(id)) viewing[id] = placement
+    else byId[id] = placement
   })
 
-  return { byId, emptySlot, contentHeight: area.h, familyPanel: null, childColumn, reader }
+  return {
+    byId,
+    viewing,
+    emptySlot,
+    contentHeight: area.h,
+    familyPanel: null,
+    childColumn,
+    reader,
+    childRows
+  }
 }
 
 /**

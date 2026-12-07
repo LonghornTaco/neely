@@ -1,8 +1,16 @@
 import { create } from 'zustand'
 import { initialLayout, reduceLayout, type Layout, type LayoutAction } from '@shared/layout'
 import { AGENTS, DEFAULT_AGENT, isAgentKind, pickAgent, type AgentKind } from '@shared/agents'
-import { moveTo } from '@shared/order'
-import type { ConfirmRequest, DirEntry, LaunchMode, SessionId, SessionInfo } from '@shared/types'
+import { moveTo, placeAt } from '@shared/order'
+import type {
+  ConfirmRequest,
+  DirEntry,
+  LaunchMode,
+  LaunchResult,
+  SessionId,
+  SessionInfo,
+  Side
+} from '@shared/types'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings'
 import type { AccountUsage } from '@shared/usage'
 import { colsRowsFor, terminals } from './terminal/registry'
@@ -35,14 +43,26 @@ interface Store {
    * if set, is the subagent whose read-only transcript is shown.
    */
   family: { parent: SessionId; child: string | null } | null
+  /**
+   * The session closed last, while that can still be undone: its name, and the place it had
+   * among the tiles. `reopening` is set while the undo is under way.
+   */
+  closed: { id: SessionId; dirName: string; index: number; reopening?: boolean } | null
   /** The stage (below the toolbar) in px; geometry is computed against it. */
   area: Area
   /** Size each terminal was last fitted to (its pty size), mirrored from the registry. */
   natural: Record<SessionId, Size>
   dispatchLayout(a: LayoutAction): void
+  /** Split view: make the pane on `side` the active one; a finished session there turns idle. */
+  activatePane(side: Side): void
   /** Upsert a session; a new one gets a terminal sized for the full pane. */
   addSession(info: SessionInfo): void
+  /** A session was closed: its tile goes, and the close is offered for undo. */
   removeSession(id: SessionId): void
+  /** Undo the last close: the session comes back in its place among the tiles. */
+  reopenClosed(): Promise<void>
+  /** Stop offering the undo. */
+  dismissClosed(): void
   setArea(area: Area): void
   /** Move a tile to the place of another; grid and strip share the one order. */
   moveSession(id: SessionId, over: SessionId): void
@@ -106,10 +126,19 @@ export const useStore = create<Store>()((set, get) => ({
   error: null,
   confirm: null,
   family: null,
+  closed: null,
   area: initialArea(),
   natural: {},
 
   dispatchLayout: (a) => set((s) => ({ layout: reduceLayout(s.layout, a) })),
+
+  activatePane: (side) => {
+    const l = get().layout
+    if (l.mode !== 'split' || l.active === side) return
+    get().dispatchLayout({ type: 'activate', side })
+    const id = l[side]
+    if (id) window.am.notifyFocused(id) // a finished session the user clicks into turns idle
+  },
 
   addSession: (info) => {
     const isNew = !(info.id in get().sessions)
@@ -131,9 +160,13 @@ export const useStore = create<Store>()((set, get) => ({
       delete sessions[id]
       const natural = { ...s.natural }
       delete natural[id]
+      const gone = s.sessions[id]
       return {
         sessions,
         natural,
+        closed: gone
+          ? { id, dirName: gone.dirName, index: s.order.indexOf(id) }
+          : s.closed,
         family: s.family?.parent === id ? null : s.family,
         order: s.order.filter((x) => x !== id),
         layout: reduceLayout(s.layout, { type: 'remove', id })
@@ -141,6 +174,30 @@ export const useStore = create<Store>()((set, get) => ({
     })
     terminals.dispose(id)
   },
+
+  reopenClosed: async () => {
+    const closed = get().closed
+    if (!closed || closed.reopening) return
+    set({ closed: { ...closed, reopening: true } })
+    const { cols, rows } = colsRowsFor(paneInnerSize('full', get().area))
+    let result: LaunchResult
+    try {
+      result = await window.am.reopen(closed.id, cols, rows)
+    } catch (e) {
+      result = { ok: false, error: String(e) }
+    }
+    // another session may have been closed meanwhile: that offer stays
+    if (get().closed?.id === closed.id) set({ closed: null })
+    if (!result.ok) {
+      set({ error: `Could not reopen ${closed.dirName}: ${result.error}` })
+      return
+    }
+    get().addSession(result.session)
+    set((s) => ({ order: placeAt(s.order, result.session.id, closed.index) }))
+    get().commitOrder()
+  },
+
+  dismissClosed: () => set({ closed: null }),
 
   setArea: (area) => {
     const cur = get().area

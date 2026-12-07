@@ -149,6 +149,19 @@ build number and the commit hash, for example "Build 50, commit 6f8ab6e". The bu
 the number of git commits, so each commit is one build higher; a `+` after it means the build
 included uncommitted changes.
 
+## The strip under a focused session
+
+While a session is focused, every session has a slot in the strip along the bottom, in tile
+order, including the one being viewed. The others are small live tiles. The viewed session's
+slot has no preview (its terminal is the pane above): it says "Viewing" under a white bar, a
+color no status uses, and keeps the session's status ring without the glow. In split view the
+two slots say "Left pane" and "Right pane"; the active pane's bar is white, and clicking the
+other one makes it the active pane.
+
+Because the viewed session keeps its slot, picking another session moves no tile: each one stays
+where it was. A viewed slot has no close button; the viewed session is closed from the header.
+See `ViewingTile.tsx` and `computePlacements` in `src/renderer/src/geometry.ts`.
+
 ## Reordering tiles
 
 Drag a tile in the grid, or a tile in the strip under a focused session, to a new place; the
@@ -323,21 +336,35 @@ git command needs. See `src/shared/git.ts` and `src/main/git.ts`.
 
 ## Subagents
 
-When a session starts subagents, they show as read-only children of its tile. A subagent only
-takes instructions from its parent, so there is nowhere to type.
+When a session starts subagents, they show as read-only children of its tile for as long as they
+run. A subagent only takes instructions from its parent, so there is nowhere to type. When a
+subagent finishes its tile goes away, and its transcript view closes with it.
 
 - Grid: the tile looks like a stack and gets a count button. The button opens a panel under that
   row with a small tile per subagent; clicking one shows its transcript in the panel.
 - Focus (full width): the pane gives up a narrow column of child tiles on the right. Clicking one
   docks its transcript beside the pane. Strip tiles show a count badge. A session without
   subagents keeps the full width.
+- Focus (split): each pane whose session has children gets a row of compact child tiles (type and
+  status; hover for the task) above its footer, and its terminal gives up 64 px of height for
+  as long as the row is there. Clicking one shows its transcript over that pane's terminal;
+  clicking it again, or the X, brings the terminal back. The other pane is not affected, and
+  the session keeps running underneath.
 - The transcript view lists the task, what the subagent said, the tools it ran and the first
   lines of each command's output (the latest 300 entries). It refreshes while the subagent runs.
 
 Where it comes from: Claude Code writes each subagent next to the session's transcript, as
 `<session>/subagents/agent-<id>.jsonl` with a `.meta.json` (type, description, finished). The app
 lists that folder after a `SubagentStart` or `SubagentStop` hook, a tool call or the end of a
-turn, and every 2 s while a subagent is running. Only subagents started after the app launched
+turn, and every 2 s while a subagent is running. One whose `.meta.json` says it has finished is
+no longer listed, with one exception. Claude Code also marks a background subagent finished when
+it stops only to wait on background work of its own (a test run it started, say), and resumes it
+when that work reports. Such a subagent stays listed as working, so the session keeps showing
+Working, until it reports again. The app tells the two apart by the notice Claude Code writes to
+the session's transcript ("stopped with background work of its own still running"); if Claude
+Code rewords that notice, a waiting subagent is treated as finished. A subagent whose own
+background work ends without it reporting again stays listed until the session ends or changes
+conversation. Only subagents started after the app launched
 the session are listed, so resuming an old session does not bring back its earlier ones. The
 files are only read. See `src/shared/subagents.ts` and `src/main/subagents.ts`.
 
@@ -368,11 +395,21 @@ killed. A Claude Code session at its prompt quits on its own in about 2 s, which
 Remote Control and its entry in Claude's session registry; one that does not quit in time is
 killed as before. Quitting the app does the same for every session, so it takes about 3 s.
 
+For 10 s after a close, a notice ("Closed mcc", at the bottom of the grid or under the header of
+a focused session) offers "Reopen". It
+starts the session again in the same folder with the same agent, resuming its conversation, and
+puts the tile back in the place it had. It first waits for the closed session's processes to
+end, so it can take up to about 3 s. Limits: only the session closed last can be reopened; it
+comes back as a resumed conversation, so anything the agent was in the middle of is not
+continued, and the terminal's earlier output is not shown again; a session whose conversation
+the app never learned (Copilot, Cursor, Grok, Hermes, or one closed before its first hook)
+comes back as a new session. See `reopen` in `src/main/sessionManager.ts`.
+
 ## Known limits
 
 - Subagent tiles are not live terminals: Claude Code runs subagents inside the parent's process,
-  so there is no terminal to show, only the transcript. In split view the count shows in the
-  header but there is no child column; switch to full width to see the children.
+  so there is no terminal to show, only the transcript. One transcript is open at a time, across
+  both panes of a split.
 
 - A newly launched session shows Idle even while a startup dialog is open (for example the
   "trust this folder" question in a new directory, whose default choice is "No, exit"). A new

@@ -6,6 +6,7 @@ import type {
   ConfirmRequest,
   DirEntry,
   LaunchMode,
+  LaunchResult,
   RestoreResult,
   SessionId,
   SessionInfo
@@ -22,11 +23,16 @@ export interface AmApi {
     cols: number,
     rows: number,
     agent: AgentKind
-  ): Promise<{ ok: true; session: SessionInfo } | { ok: false; error: string }>
+  ): Promise<LaunchResult>
   write(id: SessionId, data: string): void
   resize(id: SessionId, cols: number, rows: number): void
   /** Resolves false if the user cancelled the busy-session confirmation. */
   close(id: SessionId): Promise<boolean>
+  /**
+   * Undoes the last close: `id` is the closed session, which comes back as a new one in the same
+   * folder and conversation. Fails if another session was closed since, or it was reopened already.
+   */
+  reopen(id: SessionId, cols: number, rows: number): Promise<LaunchResult>
   notifyFocused(id: SessionId): void
   /** The tile order after the user rearranged it. */
   setOrder(ids: SessionId[]): void

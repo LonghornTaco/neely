@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { SessionId } from '@shared/types'
-import { nearestSlot, type Placement } from '../geometry'
+import { nearestSlot, type Placement, type Role } from '../geometry'
 import { useStore } from '../store'
 
 /** A press becomes a drag once the pointer has moved this far; less is a click. */
@@ -16,13 +16,28 @@ export interface TileDrag {
 interface View {
   order: SessionId[]
   byId: Record<SessionId, Placement>
+  /** The strip slots of the sessions shown as panes. */
+  viewing: Record<SessionId, Placement>
   offsetY: number
 }
 
+/**
+ * The slot `id` has among tiles of `role`. In the strip a session shown as a pane has a slot
+ * too, so a strip tile can be moved to either side of it.
+ */
+function slotOf(view: View, id: SessionId, role: Role | undefined): Placement | undefined {
+  const own = view.byId[id]
+  if (own?.role === role) return own
+  return role === 'strip' ? view.viewing[id] : undefined
+}
+
 /** The tiles `id` can trade places with: the visible ones drawn the same way (grid or strip). */
-function peers(view: View, id: SessionId): SessionId[] {
+function peers(view: View, id: SessionId): { id: SessionId; slot: Placement }[] {
   const role = view.byId[id]?.role
-  return view.order.filter((x) => view.byId[x]?.role === role && !view.byId[x]?.hidden)
+  return view.order.flatMap((x) => {
+    const slot = slotOf(view, x, role)
+    return slot && !slot.hidden ? [{ id: x, slot }] : []
+  })
 }
 
 /**
@@ -73,10 +88,10 @@ export function useTileDrag(
         // After a move the placements are a render behind the order; wait for them to catch up,
         // or the tile would be sent straight back.
         if (!me || now.order !== useStore.getState().order) return
-        const slots = peers(now, id).map((sid) => {
-          const r = now.byId[sid].rect
-          return { id: sid, rect: { ...r, y: r.y + now.offsetY } }
-        })
+        const slots = peers(now, id).map(({ id: sid, slot }) => ({
+          id: sid,
+          rect: { ...slot.rect, y: slot.rect.y + now.offsetY }
+        }))
         const over = nearestSlot({ x: x + me.rect.w / 2, y: y + me.rect.h / 2 }, slots)
         if (over && over !== id) moveSession(id, over)
       }
@@ -106,7 +121,7 @@ export function useTileDrag(
 
   const onNudge = useCallback(
     (id: SessionId, by: -1 | 1): void => {
-      const list = peers(latest.current, id)
+      const list = peers(latest.current, id).map((p) => p.id)
       const over = list[list.indexOf(id) + by]
       if (!over) return
       moveSession(id, over)

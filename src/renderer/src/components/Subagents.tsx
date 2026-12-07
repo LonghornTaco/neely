@@ -273,19 +273,25 @@ export function FamilyPanel({
   )
 }
 
-/** Focus: the column of child tiles beside the pane, and the docked transcript if one is open. */
+/**
+ * Focus: the child tiles of a pane's session, and the docked transcript if one is open. In full
+ * view they are a column beside the pane; in split view (`row`) a row of compact tiles inside
+ * the pane, above its footer, and the transcript covers the pane's terminal.
+ */
 export function ChildColumn({
   parent,
   column,
   reader,
   selectedId,
-  offsetY
+  offsetY,
+  row
 }: {
   parent: SessionInfo
   column: Rect
   reader: Rect | null
   selectedId: string | null
   offsetY: number
+  row?: boolean
 }): React.JSX.Element {
   const kid = reader ? parent.subagents?.find((k) => k.id === selectedId) : undefined
   return (
@@ -296,12 +302,12 @@ export function ChildColumn({
         </div>
       )}
       <div
-        className="child-column"
+        className={row ? 'child-column row' : 'child-column'}
         style={boxStyle(column, offsetY)}
         role="group"
         aria-label={`${kidsLabel(parent.subagents ?? [])} of ${parent.dirName}`}
       >
-        <KidList parent={parent} selectedId={kid?.id ?? null} />
+        <KidList parent={parent} selectedId={kid?.id ?? null} compact={row} />
       </div>
     </>
   )

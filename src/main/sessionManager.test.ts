@@ -13,6 +13,7 @@ import {
 import { HOOK_GRACE_MS, QUIET_MS } from '@shared/status'
 import { SESSION_ENV, SECRET_ENV, type AgentAdapter } from './adapters/types'
 import type { SessionInfo } from '@shared/types'
+import type { SubagentInfo } from '@shared/subagents'
 
 class FakePty implements PtyLike {
   pid = 4242
@@ -51,7 +52,7 @@ function setup(opts: { reportsStatus?: boolean; baseEnv?: Record<string, string>
     label: 'Claude Code',
     reportsStatus: opts.reportsStatus ?? false,
     prepare() {},
-    command: (m) => `claude-${m}`,
+    command: (m, conversation) => (conversation ? `claude-${m}-${conversation}` : `claude-${m}`),
     transcriptRoots: () => [],
     latestContext: () => null
   }
@@ -515,15 +516,16 @@ describe('SessionManager', () => {
     })
   })
   describe('subagents', () => {
-    const kid = (status: 'working' | 'finished') => ({
+    const kid = () => ({
       id: 'k1',
       type: 'Explore',
       description: 'Find lookups',
-      status,
-      startedAt: 1000,
-      ...(status === 'finished' ? { endedAt: 2000 } : {})
+      status: 'working' as const,
+      startedAt: 1000
     })
-    function withKids(list: () => ReturnType<typeof kid>[]) {
+    /** As Claude Code reports it once it stops: for good, or to wait on its own background work. */
+    const stopped = () => ({ ...kid(), status: 'finished' as const, endedAt: 2000 })
+    function withKids(list: () => SubagentInfo[]) {
       const c2 = setup()
       const listSubagents = vi.fn(async (_p: string, _since: number) => list())
       const readSubagentTranscript = vi.fn(async (_p: string, _id: string) => [
@@ -536,35 +538,35 @@ describe('SessionManager', () => {
     it('lists them after a subagent hook, with the launch time as the cutoff', async () => {
       vi.useFakeTimers()
       try {
-        const x = withKids(() => [kid('working')])
+        const x = withKids(() => [kid()])
         const { id } = x.m.launch(dir, 'new', 80, 24)
         x.m.handleHook({ sessionId: id, name: 'SubagentStart', transcriptPath: 'T.jsonl' })
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
         expect(x.listSubagents).toHaveBeenCalledWith('T.jsonl', 1000)
-        expect(x.m.list()[0].subagents).toEqual([kid('working')])
-        expect(x.updates.at(-1)?.subagents).toEqual([kid('working')])
+        expect(x.m.list()[0].subagents).toEqual([kid()])
+        expect(x.updates.at(-1)?.subagents).toEqual([kid()])
       } finally {
         vi.useRealTimers()
       }
     })
 
-    it('keeps looking while one is running, and stops once all have finished', async () => {
+    it('keeps looking while one is running, and drops it and stops once it has finished', async () => {
       vi.useFakeTimers()
       try {
-        let status: 'working' | 'finished' = 'working'
-        const x = withKids(() => [kid(status)])
+        let running = true
+        const x = withKids(() => [running ? kid() : stopped()])
         const { id } = x.m.launch(dir, 'new', 80, 24)
         x.m.handleHook({ sessionId: id, name: 'SubagentStart', transcriptPath: 'T.jsonl' })
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
         expect(x.listSubagents).toHaveBeenCalledTimes(1)
         x.m.tick()
         expect(x.listSubagents).toHaveBeenCalledTimes(1) // read a moment ago
-        status = 'finished'
+        running = false
         x.advance(SUBAGENT_POLL_MS)
         x.m.tick()
         await vi.advanceTimersByTimeAsync(0)
         expect(x.listSubagents).toHaveBeenCalledTimes(2)
-        expect(x.m.list()[0].subagents).toEqual([kid('finished')])
+        expect(x.m.list()[0].subagents).toEqual([])
         const n = x.updates.length
         x.advance(SUBAGENT_POLL_MS)
         x.m.tick()
@@ -576,10 +578,47 @@ describe('SessionManager', () => {
       }
     })
 
+    it('a subagent that stopped to wait on its own background work is still a working child', async () => {
+      vi.useFakeTimers()
+      try {
+        const c2 = setup()
+        let waiting = true
+        const m = new SessionManager({
+          ...c2.deps,
+          listSubagents: async () => [stopped()],
+          readShells: async (file, prev) => ({
+            file,
+            offset: (prev?.offset ?? 0) + 1,
+            carry: Buffer.alloc(0),
+            scan: {
+              pending: new Map(),
+              shells: new Map(),
+              waiting: new Set(waiting ? ['k1'] : [])
+            }
+          })
+        })
+        const { id } = m.launch(dir, 'new', 80, 24)
+        m.handleHook({ sessionId: id, name: 'SubagentStop', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(m.list()[0].subagents).toEqual([kid()])
+        expect(m.isBusy(id)).toBe(true)
+
+        // it reported again: now it has finished, and nothing keeps the session busy
+        waiting = false
+        c2.advance(SUBAGENT_POLL_MS)
+        m.tick()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(m.list()[0].subagents).toEqual([])
+        expect(m.isBusy(id)).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('serves a transcript only for a subagent it has listed', async () => {
       vi.useFakeTimers()
       try {
-        const x = withKids(() => [kid('working')])
+        const x = withKids(() => [kid()])
         const { id } = x.m.launch(dir, 'new', 80, 24)
         expect(await x.m.subagentTranscript(id, 'k1')).toEqual([])
         x.m.handleHook({ sessionId: id, name: 'SubagentStart', transcriptPath: 'T.jsonl' })
@@ -595,19 +634,19 @@ describe('SessionManager', () => {
       }
     })
 
-    it('marks running subagents finished when the session ends, and drops them on /clear', async () => {
+    it('drops its subagents when the session ends, and on /clear', async () => {
       vi.useFakeTimers()
       try {
-        const x = withKids(() => [kid('working')])
+        const x = withKids(() => [kid()])
         const a = x.m.launch(dir, 'new', 80, 24)
         x.m.handleHook({ sessionId: a.id, name: 'SubagentStart', transcriptPath: 'T.jsonl' })
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
         x.m.handleHook({ sessionId: a.id, name: 'SessionStart', transcriptPath: 'new.jsonl' })
         expect(x.m.list()[0].subagents).toBeUndefined()
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
-        expect(x.m.list()[0].subagents).toEqual([kid('working')])
+        expect(x.m.list()[0].subagents).toEqual([kid()])
         x.ptys[0].exitCb()
-        expect(x.m.list()[0].subagents).toMatchObject([{ id: 'k1', status: 'finished' }])
+        expect(x.m.list()[0].subagents).toEqual([])
       } finally {
         vi.useRealTimers()
       }
@@ -643,7 +682,11 @@ describe('SessionManager', () => {
             file,
             offset: (prev?.offset ?? 0) + 1,
             carry: Buffer.alloc(0),
-            scan: { pending: new Map(), shells: new Map(running ? [['bshell001', record]] : []) }
+            scan: {
+              pending: new Map(),
+              shells: new Map(running ? [['bshell001', record]] : []),
+              waiting: new Set()
+            }
           })
         )
         const readShellOutput = vi.fn(async (_s: ShellRecord) => [
@@ -751,6 +794,61 @@ describe('SessionManager', () => {
       expect(x.saves.at(-1)).toEqual([
         { dirName: 'Alpha', dirPath: 'C:\\alpha', agent: 'claude', conversationId: conv }
       ])
+    })
+
+    it('reopens the session closed last: same folder, agent and conversation, once', async () => {
+      const x = withSaved()
+      const a = x.m.launch({ name: 'Alpha', path: 'C:\\alpha' }, 'new', 80, 24)
+      x.m.handleHook({ sessionId: a.id, name: 'SessionStart', transcriptPath: transcript })
+      await x.m.close(a.id)
+      const back = await x.m.reopen(a.id, 100, 30)
+      expect(back).toMatchObject({ dirName: 'Alpha', dirPath: 'C:\\alpha', agentId: 'claude' })
+      expect(back?.id).not.toBe(a.id)
+      expect(x.calls[1].args.at(-1)).toBe(`claude-resume-${conv}`)
+      expect(x.calls[1].opts).toMatchObject({ cwd: 'C:\\alpha', cols: 100, rows: 30 })
+      expect(x.m.saved()).toEqual([
+        { dirName: 'Alpha', dirPath: 'C:\\alpha', agent: 'claude', conversationId: conv }
+      ])
+      expect(await x.m.reopen(a.id, 100, 30)).toBeNull()
+      expect(x.calls).toHaveLength(2)
+    })
+
+    it('reopens a session without a known conversation as a new one, and only the last closed', async () => {
+      const x = withSaved()
+      const a = x.m.launch(dir, 'new', 80, 24)
+      const b = x.m.launch(dir, 'new', 80, 24)
+      await x.m.close(a.id)
+      await x.m.close(b.id)
+      expect(await x.m.reopen(a.id, 80, 24)).toBeNull()
+      expect(await x.m.reopen(b.id, 80, 24)).toMatchObject({ dirPath: dir.path })
+      expect(x.calls[2].args.at(-1)).toBe('claude-new')
+    })
+
+    it('a reopen waits until the closed session has ended', async () => {
+      const x = withSaved()
+      const a = x.m.launch(dir, 'new', 80, 24)
+      let release: () => void = () => {}
+      x.deps.killTree.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve
+          })
+      )
+      const closing = x.m.close(a.id)
+      const reopening = x.m.reopen(a.id, 80, 24)
+      await vi.waitFor(() => expect(x.deps.killTree).toHaveBeenCalled())
+      expect(x.calls).toHaveLength(1)
+      release()
+      await closing
+      expect(await reopening).not.toBeNull()
+      expect(x.calls).toHaveLength(2)
+    })
+
+    it('nothing can be reopened after the app has shut down', async () => {
+      const x = withSaved()
+      const a = x.m.launch(dir, 'new', 80, 24)
+      await x.m.closeAll()
+      expect(await x.m.reopen(a.id, 80, 24)).toBeNull()
     })
 
     it('a failing save does not break launching', () => {

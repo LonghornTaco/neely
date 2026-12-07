@@ -21,11 +21,24 @@ export interface ShellScan {
   pending: Map<string, { command: string; description: string }>
   /** The shells still running, by task id. */
   shells: Map<string, ShellRecord>
+  /**
+   * Subagents that stopped while background work of their own was still running, by agent id.
+   * Claude Code marks such an agent finished, but it resumes when that work reports: it is not
+   * done until it notifies again.
+   */
+  waiting: Set<string>
 }
 
 export function newShellScan(): ShellScan {
-  return { pending: new Map(), shells: new Map() }
+  return { pending: new Map(), shells: new Map(), waiting: new Set() }
 }
+
+/**
+ * How Claude Code words the notice of an agent that stopped with background work of its own
+ * still running. Nothing else in the notification tells it from one that is done. Looked for
+ * in the note only, not in the agent's own result text.
+ */
+const WAITING_NOTE = /background work of its own still running/
 
 const COMMAND_TOOLS = new Set(['Bash', 'PowerShell'])
 const STOP_TOOLS = new Set(['TaskStop', 'KillShell'])
@@ -50,7 +63,8 @@ function tag(text: string, name: string): string {
  * Reads more transcript lines (oldest first) into `scan`. A background shell shows up three
  * times: the command Claude ran, that command's result carrying a `backgroundTaskId` (it is
  * running), and later a task notification with the same id (or Claude stopping it), at which
- * point it is dropped. Shells started before `since` are ignored: they belonged to an earlier run of the session
+ * point it is dropped. A task notification for a subagent says whether it stopped for good or
+ * is waiting on background work of its own (see `ShellScan.waiting`). Shells started before `since` are ignored: they belonged to an earlier run of the session
  * and died with it. `now` dates lines that carry no timestamp.
  */
 export function scanShellLines(scan: ShellScan, lines: string[], since: number, now: number): void {
@@ -129,7 +143,11 @@ export function scanShellLines(scan: ShellScan, lines: string[], since: number, 
           ? str(content)
           : ''
     if (!note.includes('<task-notification>')) continue
-    scan.shells.delete(tag(note, 'task-id'))
+    const taskId = tag(note, 'task-id')
+    scan.shells.delete(taskId)
+    // the same id notifies again when the agent resumes and stops for good
+    if (WAITING_NOTE.test(tag(note, 'note'))) scan.waiting.add(taskId)
+    else scan.waiting.delete(taskId)
   }
 }
 

@@ -1,5 +1,5 @@
 import { BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
-import { IPC, type DirEntry, type RestoreResult, type SessionInfo } from '@shared/types'
+import { IPC, type DirEntry, type LaunchResult, type RestoreResult } from '@shared/types'
 import { normalizeSettings } from '@shared/settings'
 import { isAgentKind } from '@shared/agents'
 import type { AccountUsage } from '@shared/usage'
@@ -23,8 +23,6 @@ import {
   isSessionIdList,
   isTerminalDim
 } from './ipcValidation'
-
-type LaunchResult = { ok: true; session: SessionInfo } | { ok: false; error: string }
 
 export interface IpcDeps {
   manager: SessionManager
@@ -90,17 +88,7 @@ export function registerIpc({ manager, configDir, getWindow, getUsage }: IpcDeps
     if (enabled)
       for (const s of saved) {
         try {
-          const mode = s.conversationId ? 'resume' : 'new'
-          result.sessions.push(
-            manager.launch(
-              { name: s.dirName, path: s.dirPath },
-              mode,
-              cols,
-              rows,
-              s.conversationId,
-              s.agent
-            )
-          )
+          result.sessions.push(manager.launchSaved(s, cols, rows))
         } catch {
           result.skipped.push(s.dirPath)
         }
@@ -170,6 +158,23 @@ export function registerIpc({ manager, configDir, getWindow, getUsage }: IpcDeps
     }
     return true
   })
+
+  // Undo of the last close: the session comes back in its folder, in its conversation if known.
+  ipcMain.handle(
+    IPC.reopen,
+    async (_e, id: unknown, cols: unknown, rows: unknown): Promise<LaunchResult> => {
+      if (!isNonEmptyString(id) || !isTerminalDim(cols) || !isTerminalDim(rows))
+        return { ok: false, error: 'Invalid reopen request' }
+      try {
+        const session = await manager.reopen(id, cols, rows)
+        return session
+          ? { ok: true, session }
+          : { ok: false, error: 'That session can no longer be reopened.' }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    }
+  )
 
   ipcMain.on(IPC.focused, (_e, id: unknown) => {
     if (isNonEmptyString(id)) manager.focused(id)

@@ -1,7 +1,7 @@
 /**
  * A read-only child of a session: a subagent it started, or a command it has running in the
- * background (a shell). It only takes instructions from its parent. A subagent stays listed once
- * it has finished; a shell is listed only while it runs.
+ * background (a shell). It only takes instructions from its parent. Either is listed only while
+ * it runs, which for a subagent includes waiting on background work of its own.
  */
 export interface SubagentInfo {
   /** Set for a background shell; a subagent has none. */
@@ -142,6 +142,30 @@ export function parseSubagentEntries(lines: string[]): TranscriptEntry[] {
     }
   }
   return out.slice(-ENTRY_MAX)
+}
+
+/**
+ * The subagents that are still children of their session: those running, and those in `waiting`,
+ * which stopped only to wait on background work of their own and count as working until they
+ * report again. One that has finished for good is left out.
+ */
+export function runningSubagents(
+  kids: SubagentInfo[],
+  waiting: ReadonlySet<string> | undefined
+): SubagentInfo[] {
+  return kids.flatMap((k): SubagentInfo[] => {
+    if (k.status === 'working') return [k]
+    if (!waiting?.has(k.id)) return []
+    return [
+      {
+        id: k.id,
+        type: k.type,
+        description: k.description,
+        status: 'working',
+        startedAt: k.startedAt
+      }
+    ]
+  })
 }
 
 /** Same list of children, as far as the UI can tell. */

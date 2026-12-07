@@ -3,6 +3,7 @@ import type { Layout } from '@shared/layout'
 import {
   computePlacements,
   coverScale,
+  innerSize,
   nearestSlot,
   paneRect,
   paneInnerSize,
@@ -39,19 +40,36 @@ describe('computePlacements', () => {
     expect(p.contentHeight).toBeGreaterThan(648)
   })
 
-  it('full(a), 8 sessions: a is the pane, the other 7 form the strip in order', () => {
+  it('full(a), 8 sessions: a is the pane, and all 8 have a strip slot in order', () => {
     const p = computePlacements({ mode: 'full', id: a }, order8, area)
     expect(p.byId[a].role).toBe('pane')
     expect(p.byId[a].rect.x).toBe(24)
     expect(p.byId[a].rect.w).toBe(1152)
-    const strip = order8.slice(1).map((id) => p.byId[id])
-    strip.forEach((s, i) => {
+    // the viewed session keeps its slot, so the others do not move when it changes
+    expect(Object.keys(p.viewing)).toEqual([a])
+    const slots = order8.map((id) => (id === a ? p.viewing[id] : p.byId[id]))
+    slots.forEach((s, i) => {
       expect(s.role).toBe('strip')
-      expect(s.rect.w).toBe(156)
+      expect(s.rect.w).toBe(135)
       expect(s.rect.h).toBe(104)
-      expect(s.rect.x).toBe(24 + i * 166)
+      expect(s.rect.x).toBe(24 + i * 145)
     })
-    expect(strip[0].rect.y + 104 + 12).toBe(648)
+    expect(slots[0].rect.y + 104 + 12).toBe(648)
+  })
+
+  it('full: viewing another session moves no strip slot', () => {
+    const slotX = (viewed: string): number[] => {
+      const p = computePlacements({ mode: 'full', id: viewed }, order8, area)
+      return order8.map((id) => (p.viewing[id] ?? p.byId[id]).rect.x)
+    }
+    expect(slotX(order8[3])).toEqual(slotX(a))
+  })
+
+  it('split(a, b): both panes keep a strip slot; grid has none', () => {
+    const p = computePlacements({ mode: 'split', left: a, right: b, active: 'left' }, order8, area)
+    expect(Object.keys(p.viewing).sort()).toEqual([a, b])
+    expect(p.viewing[b].rect.x).toBe(24 + 145)
+    expect(computePlacements({ mode: 'grid' }, order8, area).viewing).toEqual({})
   })
 
   it('full: pane starts at y 58 and ends 24 above the strip', () => {
@@ -125,11 +143,11 @@ describe('strip fit', () => {
   const strip = (n: number, w: number): ReturnType<typeof computePlacements>['byId'][string][] => {
     const order = ids(n)
     const p = computePlacements({ mode: 'full', id: order[0] }, order, { w, h: 648 })
-    return order.slice(1).map((id) => p.byId[id])
+    return order.map((id) => p.viewing[id] ?? p.byId[id])
   }
 
-  it('8 sessions in full at 1200 wide: 7 strip tiles of 156, none hidden', () => {
-    const s = strip(8, 1200)
+  it('7 sessions in full at 1200 wide: 7 slots of 156, none hidden', () => {
+    const s = strip(7, 1200)
     expect(s).toHaveLength(7)
     for (const t of s) {
       expect(t.rect.w).toBe(156)
@@ -138,8 +156,8 @@ describe('strip fit', () => {
     }
   })
 
-  it('12 sessions in full at 900 wide: 11 tiles of 68, none hidden, none past x 876', () => {
-    const s = strip(12, 900)
+  it('11 sessions in full at 900 wide: 11 slots of 68, none hidden, none past x 876', () => {
+    const s = strip(11, 900)
     expect(s).toHaveLength(11)
     for (const t of s) {
       expect(t.rect.w).toBe(68)
@@ -148,12 +166,12 @@ describe('strip fit', () => {
     }
   })
 
-  it('20 sessions in full at 900 wide: width 56, the tiles that do not fit are hidden', () => {
+  it('20 sessions in full at 900 wide: width 56, the slots that do not fit are hidden', () => {
     const s = strip(20, 900)
     for (const t of s) expect(t.rect.w).toBe(56)
     const shown = s.filter((t) => !t.hidden)
     expect(shown.length).toBeGreaterThan(0)
-    expect(shown.length).toBeLessThan(19)
+    expect(shown.length).toBeLessThan(20)
     expect(s.slice(shown.length).every((t) => t.hidden)).toBe(true)
     for (const t of s) expect(t.rect.x + t.rect.w).toBeLessThanOrEqual(876)
   })
@@ -239,11 +257,52 @@ describe('subagents', () => {
     expect(p.childColumn).not.toBeNull()
   })
 
-  it('split: panes are unchanged', () => {
+  describe('split', () => {
     const layout = { mode: 'split', left: a, right: b, active: 'left' } as const
-    const p = computePlacements(layout, order8, area, kids(a, true))
-    expect(p.byId).toEqual(computePlacements(layout, order8, area).byId)
-    expect(p.childColumn).toBeNull()
+    const plain = computePlacements(layout, order8, area)
+
+    it('a pane with subagents keeps its place and gives 64 px above its footer to a row', () => {
+      const p = computePlacements(layout, order8, area, kids(null))
+      const pane = p.byId[a]
+      expect(pane.rect).toEqual(plain.byId[a].rect)
+      expect(innerSize(pane).height).toBe(innerSize(plain.byId[a]).height - 64)
+      expect(p.childRows).toEqual([
+        {
+          id: a,
+          row: { x: pane.rect.x, y: pane.rect.y + pane.rect.h - 48 - 64, w: pane.rect.w, h: 64 },
+          reader: null
+        }
+      ])
+      expect(p.childColumn).toBeNull()
+    })
+
+    it('the pane without subagents is unchanged, and so is everything without any', () => {
+      const p = computePlacements(layout, order8, area, kids(null))
+      expect(p.byId[b]).toEqual(plain.byId[b])
+      expect(plain.childRows).toEqual([])
+      expect(computePlacements({ mode: 'full', id: a }, order8, area, kids(null)).childRows).toEqual(
+        []
+      )
+    })
+
+    it('an open transcript covers the terminal of its own pane, down to the row', () => {
+      const p = computePlacements(layout, order8, area, kids(a, true))
+      const { rect } = p.byId[a]
+      const [row] = p.childRows
+      expect(row.reader).toEqual({ x: rect.x, y: rect.y, w: rect.w, h: row.row.y - rect.y })
+    })
+
+    it('each pane has its own row; a transcript opens only in the pane of its session', () => {
+      const p = computePlacements(layout, order8, area, {
+        withKids: new Set([a, b]),
+        open: b,
+        reading: true
+      })
+      expect(p.childRows.map((r) => [r.id, r.reader !== null])).toEqual([
+        [a, false],
+        [b, true]
+      ])
+    })
   })
 })
 

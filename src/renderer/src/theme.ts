@@ -51,6 +51,14 @@ export function ringFor(
   return `0 0 0 2px ${c}, 0 0 0 5px ${APP_BG}, 0 0 0 6px ${ACTIVE_OUTLINE}, ${base}`
 }
 
+/**
+ * box-shadow for the strip slot of a session shown as a pane: its status ring without the glow.
+ * The glow belongs to the pane, and without it the slot does not read as one more waiting tile.
+ */
+export function flatRing(look: StatusLook): string {
+  return look.glow ? `0 0 0 2px ${look.color}` : IDLE_RING
+}
+
 export const MORPH_MS = 500
 export const MORPH_EASE = 'cubic-bezier(.2,.8,.2,1)'
 

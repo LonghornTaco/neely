@@ -48,6 +48,47 @@ const CMD = {
   run_in_background: true
 }
 
+/** What Claude Code tells a session when one of its background agents stops. */
+const agentNote = (agentId: string, waiting: boolean, t = 9000): string =>
+  JSON.stringify({
+    type: 'queue-operation',
+    operation: 'enqueue',
+    timestamp: at(t),
+    content: waiting
+      ? `<task-notification>\n<task-id>${agentId}</task-id>\n<status>completed</status>\n<summary>Agent "Build it" is waiting on its own background work</summary>\n<note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>\n<result>The suite is still running.</result>\n</task-notification>`
+      : `<task-notification>\n<task-id>${agentId}</task-id>\n<status>completed</status>\n<summary>Agent "Build it" finished</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its own.</note>\n<result>Done.</result>\n</task-notification>`
+  })
+
+describe('agents waiting on their own background work', () => {
+  it('an agent that stops with background work still running is waiting, until it notifies again', () => {
+    const scan = newShellScan()
+    scanShellLines(scan, [agentNote('a60ff5c5', true)], 0, 0)
+    expect([...scan.waiting]).toEqual(['a60ff5c5'])
+    scanShellLines(scan, [agentNote('a60ff5c5', true, 9100)], 0, 0)
+    expect([...scan.waiting]).toEqual(['a60ff5c5'])
+    scanShellLines(scan, [agentNote('a60ff5c5', false, 9900)], 0, 0)
+    expect([...scan.waiting]).toEqual([])
+  })
+
+  it('an agent that just finishes, or a shell that ends, is not waiting', () => {
+    const scan = newShellScan()
+    scanShellLines(scan, [agentNote('a1', false), queued('bwnr1s3gz', 'completed')], 0, 0)
+    expect([...scan.waiting]).toEqual([])
+  })
+
+  it('a result that only quotes the words does not count', () => {
+    const scan = newShellScan()
+    const quoted = JSON.stringify({
+      type: 'queue-operation',
+      operation: 'enqueue',
+      timestamp: at(9000),
+      content: `<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "x" finished</summary>\n<result>It said: stopped with background work of its own still running</result>\n</task-notification>`
+    })
+    scanShellLines(scan, [quoted], 0, 0)
+    expect([...scan.waiting]).toEqual([])
+  })
+})
+
 describe('scanShellLines', () => {
   it('finds a shell when its command result says it runs in the background', () => {
     const scan = newShellScan()

@@ -8,6 +8,13 @@ export function moveTo<T>(order: T[], item: T, over: T): T[] {
   return next
 }
 
+/** `item` at place `index` (kept within the list), wherever it was before. */
+export function placeAt<T>(order: T[], item: T, index: number): T[] {
+  const next = order.filter((x) => x !== item)
+  next.splice(Math.max(0, Math.min(index, next.length)), 0, item)
+  return next
+}
+
 /**
  * `items` in the order `wanted` names them. Names that are not items are ignored; items that
  * are not named keep their order and come last.

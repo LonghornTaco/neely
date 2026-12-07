@@ -21,6 +21,7 @@ const am: AmApi = {
   write: (id, data) => ipcRenderer.send(IPC.write, id, data),
   resize: (id, cols, rows) => ipcRenderer.send(IPC.resize, id, cols, rows),
   close: (id) => ipcRenderer.invoke(IPC.close, id),
+  reopen: (id, cols, rows) => ipcRenderer.invoke(IPC.reopen, id, cols, rows),
   notifyFocused: (id) => ipcRenderer.send(IPC.focused, id),
   setOrder: (ids) => ipcRenderer.send(IPC.order, ids),
   readClipboardText: () => ipcRenderer.invoke(IPC.clipboardText),

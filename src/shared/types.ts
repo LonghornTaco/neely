@@ -35,6 +35,7 @@ export const IPC = {
   write: 'session:write',
   resize: 'session:resize',
   close: 'session:close',
+  reopen: 'session:reopen',
   focused: 'session:focused',
   order: 'session:order',
   list: 'session:list',
@@ -54,6 +55,8 @@ export const IPC = {
   confirmAsk: 'ui:confirm',
   confirmReply: 'ui:confirm-reply'
 } as const
+/** What starting (or reopening) a session gave: the session, or why there is none. */
+export type LaunchResult = { ok: true; session: SessionInfo } | { ok: false; error: string }
 /** What a restore did: the sessions it reopened and the folders it could not. */
 export interface RestoreResult {
   sessions: SessionInfo[]
