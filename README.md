@@ -21,8 +21,18 @@ for the current user, without administrator rights, and adds a Start Menu and a 
 - The app keeps itself up to date (see Updates).
 - To remove it, use "Installed apps" in Windows Settings. Your settings in `%APPDATA%` are kept.
 
-macOS (Apple Silicon): download `neely-<version>-arm64.dmg` from the same page, open it and drag
-neely to Applications. If a release has no `.dmg`, build it from source (see Build).
+macOS (Apple Silicon), with [Homebrew](https://brew.sh):
+
+```
+brew install --cask longhorntaco/tap/neely
+```
+
+Or download `neely-<version>-arm64.dmg` from the same page, open it and drag neely to
+Applications. The app is signed and notarized by Apple.
+
+- The app keeps itself up to date (see Updates), so `brew upgrade` leaves it alone.
+- To remove it: `brew uninstall --cask neely` (add `--zap` to also delete its settings), or drag
+  it from Applications to the Trash.
 
 ## Requirements
 
