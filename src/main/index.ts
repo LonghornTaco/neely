@@ -352,6 +352,7 @@ async function startBackend(): Promise<void> {
     baseEnv: sessionBaseEnv(process.env),
     now: () => Date.now(),
     dirExists: (p) => fs.existsSync(p) && fs.statSync(p).isDirectory(),
+    fileExists: (p) => fs.existsSync(p),
     killTree: killProcessTree,
     emitData: (id, data) => sendToRenderer(mainWindow, IPC.data, id, data),
     emitUpdated: (info) => {

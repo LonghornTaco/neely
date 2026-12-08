@@ -45,6 +45,11 @@ export interface SavedSession {
   dirPath: string
   /** The agent's id for the conversation; absent until the session has reported one. */
   conversationId?: string
+  /**
+   * Where the agent keeps that conversation. The agent names it when the session starts but only
+   * writes it once something has been said: until then there is nothing to resume.
+   */
+  transcriptPath?: string
   /** Which agent the session runs; absent in lists saved before there was a choice (Claude Code). */
   agent?: AgentKind
 }
@@ -81,6 +86,11 @@ export function normalizeSavedSessions(v: unknown): SavedSession[] {
       dirName: o.dirName,
       dirPath: o.dirPath,
       ...(isConversationId(o.conversationId) ? { conversationId: o.conversationId } : {}),
+      ...(isConversationId(o.conversationId) &&
+      typeof o.transcriptPath === 'string' &&
+      o.transcriptPath
+        ? { transcriptPath: o.transcriptPath }
+        : {}),
       ...(isAgentKind(o.agent) ? { agent: o.agent } : {})
     })
   }

@@ -76,6 +76,7 @@ export interface SessionManagerDeps {
   baseEnv: Record<string, string>
   now(): number
   dirExists(path: string): boolean
+  fileExists(path: string): boolean
   killTree(pid: number): Promise<void>
   /** Resolves after `ms`; omitted means real time. Tests pass one that does not wait. */
   wait?(ms: number): Promise<void>
@@ -142,7 +143,8 @@ function savedOf(s: Session): SavedSession {
     dirName: s.info.dirName,
     dirPath: s.info.dirPath,
     agent: s.adapter.id,
-    ...(s.conversationId ? { conversationId: s.conversationId } : {})
+    ...(s.conversationId ? { conversationId: s.conversationId } : {}),
+    ...(s.conversationId && s.transcriptPath ? { transcriptPath: s.transcriptPath } : {})
   }
 }
 
@@ -243,16 +245,22 @@ export class SessionManager {
   }
 
   /**
-   * Opens a session as it was saved: in its folder, with its agent, in its conversation if that
-   * is known and as a new session if not. Used by restore and by undoing a close.
+   * Opens a session as it was saved: in its folder, with its agent, in its conversation if there
+   * is one to go back to and as a new session if not. A session nothing was said in has a
+   * conversation id but no transcript yet, and the agent would refuse to resume it. Used by
+   * restore and by undoing a close.
    */
   launchSaved(s: SavedSession, cols: number, rows: number): SessionInfo {
+    const resume =
+      s.conversationId && (!s.transcriptPath || this.deps.fileExists(s.transcriptPath))
+        ? s.conversationId
+        : undefined
     return this.launch(
       { name: s.dirName, path: s.dirPath },
-      s.conversationId ? 'resume' : 'new',
+      resume ? 'resume' : 'new',
       cols,
       rows,
-      s.conversationId,
+      resume,
       s.agent
     )
   }

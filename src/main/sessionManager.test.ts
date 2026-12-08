@@ -71,6 +71,7 @@ function setup(opts: { reportsStatus?: boolean; baseEnv?: Record<string, string>
     baseEnv: opts.baseEnv ?? { PATH: 'x' },
     now: () => t,
     dirExists: vi.fn(() => true),
+    fileExists: vi.fn((_path: string) => true),
     wait: vi.fn(async (_ms: number) => {}),
     killTree: vi.fn(async (_pid: number) => {
       events.push('kill')
@@ -853,7 +854,8 @@ describe('SessionManager', () => {
         dirName: dir.name,
         dirPath: dir.path,
         agent: 'claude',
-        conversationId: conv
+        conversationId: conv,
+        transcriptPath: transcript
       })
       x.m.handleHook({ sessionId: a.id, name: 'Stop', transcriptPath: transcript })
       expect(x.saves).toHaveLength(n + 1)
@@ -902,6 +904,52 @@ describe('SessionManager', () => {
       ])
       expect(await x.m.reopen(a.id, 100, 30)).toBeNull()
       expect(x.calls).toHaveLength(2)
+    })
+
+    it('opens a saved session as a new one when nothing was said in it (no transcript yet)', () => {
+      const x = withSaved()
+      x.deps.fileExists.mockImplementation((p: string) => p !== transcript)
+      x.m.launchSaved(
+        {
+          dirName: 'Alpha',
+          dirPath: 'C:\\alpha',
+          conversationId: conv,
+          transcriptPath: transcript
+        },
+        80,
+        24
+      )
+      expect(x.calls[0].args.at(-1)).toBe('claude-new')
+      expect(x.deps.fileExists).toHaveBeenCalledWith(transcript)
+    })
+
+    it('resumes a saved session whose transcript is there, or that was saved without its path', () => {
+      const x = withSaved()
+      x.m.launchSaved(
+        {
+          dirName: 'Alpha',
+          dirPath: 'C:\\alpha',
+          conversationId: conv,
+          transcriptPath: transcript
+        },
+        80,
+        24
+      )
+      x.m.launchSaved({ dirName: 'Alpha', dirPath: 'C:\\alpha', conversationId: conv }, 80, 24)
+      expect(x.calls.map((call) => call.args.at(-1))).toEqual([
+        `claude-resume-${conv}`,
+        `claude-resume-${conv}`
+      ])
+    })
+
+    it('undoing the close of a session nothing was said in opens a new one', async () => {
+      const x = withSaved()
+      const a = x.m.launch({ name: 'Alpha', path: 'C:\\alpha' }, 'new', 80, 24)
+      x.m.handleHook({ sessionId: a.id, name: 'SessionStart', transcriptPath: transcript })
+      await x.m.close(a.id)
+      x.deps.fileExists.mockReturnValue(false)
+      await x.m.reopen(a.id, 80, 24)
+      expect(x.calls[1].args.at(-1)).toBe('claude-new')
     })
 
     it('reopens a session without a known conversation as a new one, and only the last closed', async () => {

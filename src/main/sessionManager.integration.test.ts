@@ -52,6 +52,7 @@ describe('SessionManager with real node-pty', () => {
       baseEnv: definedEnv(process.env),
       now: () => Date.now(),
       dirExists: () => true,
+      fileExists: () => true,
       killTree: killProcessTree,
       emitData: (_id, d) => {
         data += d
