@@ -10,7 +10,7 @@ import { APP_ID, APP_NAME, LEGACY_APP_ID } from '@shared/appName'
 import { IPC } from '@shared/types'
 import { overallStatus } from '@shared/statusColors'
 import type { Settings } from '@shared/settings'
-import type { Status } from '@shared/types'
+import type { ShutdownProgress, Status } from '@shared/types'
 import { mergeUsage, sameUsage, type AccountUsage } from '@shared/usage'
 import { statusIcon } from './appIcons'
 import { createClaudeAdapter, curlCanRelay, readUserStatusLine } from './adapters/claude'
@@ -503,9 +503,12 @@ app.on('before-quit', (e) => {
   manager = null
   hookServer = null
   const timeoutMs = shutdownTimeoutMs(m?.list().length ?? 0)
+  const win = mainWindow
   const closing = (async () => {
     try {
-      await m?.closeAll()
+      await m?.closeAll((closed, total) =>
+        sendToRenderer(win, IPC.shutdown, { closed, total } satisfies ShutdownProgress)
+      )
       await server?.close()
     } catch (err) {
       console.error('shutdown failed', err)

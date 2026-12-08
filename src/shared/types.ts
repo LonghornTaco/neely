@@ -53,8 +53,14 @@ export const IPC = {
   getUsage: 'usage:get',
   usage: 'usage:updated',
   confirmAsk: 'ui:confirm',
-  confirmReply: 'ui:confirm-reply'
+  confirmReply: 'ui:confirm-reply',
+  shutdown: 'app:shutdown'
 } as const
+/** Quitting: how many of the sessions open at the time have been ended so far. */
+export interface ShutdownProgress {
+  closed: number
+  total: number
+}
 /** What starting (or reopening) a session gave: the session, or why there is none. */
 export type LaunchResult = { ok: true; session: SessionInfo } | { ok: false; error: string }
 /** What a restore did: the sessions it reopened and the folders it could not. */

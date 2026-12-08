@@ -262,6 +262,28 @@ describe('SessionManager', () => {
     ])
   })
 
+  it('closeAll() reports how many sessions have closed, starting before any is removed', async () => {
+    const first = c.m.launch(dir, 'new', 80, 24)
+    c.m.launch(dir, 'new', 80, 24)
+    c.m.launch(dir, 'new', 80, 24)
+    // closed a moment before quitting, and still ending: it counts too
+    c.deps.wait.mockImplementation(() => new Promise<void>((resolve) => setTimeout(resolve, 1)))
+    void c.m.close(first.id)
+    const progress: string[] = []
+    const removed = c.deps.emitRemoved.mock.calls.length
+    await c.m.closeAll((closed, total) =>
+      progress.push(`${closed}/${total} removed ${c.deps.emitRemoved.mock.calls.length - removed}`)
+    )
+    expect(progress.map((p) => p.split(' ')[0])).toEqual(['0/3', '1/3', '2/3', '3/3'])
+    expect(progress[0]).toBe('0/3 removed 0')
+  })
+
+  it('closeAll() with nothing open reports nothing', async () => {
+    const progress = vi.fn()
+    await c.m.closeAll(progress)
+    expect(progress).not.toHaveBeenCalled()
+  })
+
   it('a session that does not exit after its kill holds up the next one only for a moment', async () => {
     c.m.launch(dir, 'new', 80, 24)
     c.m.launch(dir, 'new', 80, 24)

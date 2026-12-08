@@ -9,7 +9,8 @@ import type {
   LaunchResult,
   RestoreResult,
   SessionId,
-  SessionInfo
+  SessionInfo,
+  ShutdownProgress
 } from '@shared/types'
 
 export interface AmApi {
@@ -65,6 +66,8 @@ export interface AmApi {
   onConfirm(cb: (req: ConfirmRequest) => void): () => void
   /** The user's answer to a question from onConfirm. */
   answerConfirm(id: string, ok: boolean): void
+  /** The app is quitting: how far ending the sessions has got. */
+  onShutdown(cb: (progress: ShutdownProgress) => void): () => void
 }
 
 declare global {

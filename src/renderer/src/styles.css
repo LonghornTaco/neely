@@ -1043,6 +1043,61 @@ button:focus-visible {
   }
 }
 
+/* Quitting: the sessions being ended, on top of everything (the confirm dialog included). */
+.shutdown-backdrop {
+  z-index: 60;
+  cursor: progress;
+}
+
+.shutdown-dialog {
+  width: 360px;
+  outline: none;
+}
+
+.shutdown-spinner {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  box-sizing: border-box;
+  border: 2px solid var(--line);
+  border-top-color: #5b9dff;
+  border-radius: 50%;
+  animation: shutdown-spin 0.8s linear infinite;
+}
+
+.shutdown-bar {
+  height: 4px;
+  margin-top: 18px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.shutdown-bar-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: #5b9dff;
+  transition: width 0.25s ease-out;
+}
+
+@keyframes shutdown-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* A slower turn still shows the app is busy. */
+@media (prefers-reduced-motion: reduce) {
+  .shutdown-spinner {
+    animation-duration: 2.4s;
+  }
+
+  .shutdown-bar-fill {
+    transition: none;
+  }
+}
+
 /* Context window meter on tiles and in the focus header. */
 .ctx {
   flex: none;

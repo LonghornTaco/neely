@@ -565,13 +565,28 @@ export class SessionManager {
     await Promise.race([ask(), gone])
   }
 
-  async closeAll(): Promise<void> {
+  /**
+   * Ends every session, and those closed a moment ago that are still ending. `onProgress` hears
+   * how many of them have closed: first 0, before any is removed, then once as each one is done.
+   * With none to end it is not called.
+   */
+  async closeAll(onProgress?: (closed: number, total: number) => void): Promise<void> {
     this.closingAll = true
     this.lastClosed = undefined
+    // taken first: closing a session below adds it to `ending`
+    const earlier = [...this.ending]
+    const ids = [...this.sessions.keys()]
+    const total = earlier.length + ids.length
+    if (total > 0) onProgress?.(0, total)
+    let closed = 0
+    const counted = (p: Promise<void>): Promise<void> => {
+      const tick = (): void => onProgress?.(++closed, total)
+      p.then(tick, tick)
+      return p
+    }
     const results = await Promise.allSettled([
-      ...[...this.sessions.keys()].map((id) => this.close(id)),
-      // sessions closed a moment ago may still be ending
-      ...this.ending
+      ...earlier.map(counted),
+      ...ids.map((id) => counted(this.close(id)))
     ])
     const failed = results.filter((r) => r.status === 'rejected')
     if (failed.length > 0)

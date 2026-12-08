@@ -8,6 +8,7 @@ import { Toolbar } from './Toolbar'
 import { TileLayer } from './TileLayer'
 import { ConfirmDialog } from './ConfirmDialog'
 import { SettingsDialog } from './SettingsDialog'
+import { ShutdownDialog } from './ShutdownDialog'
 
 /** Files dropped anywhere but a pane must not make the window navigate to them. */
 function useBlockStrayDrops(): void {
@@ -59,6 +60,7 @@ export default function App(): React.JSX.Element {
       <TileLayer />
       <SettingsDialog />
       <ConfirmDialog />
+      <ShutdownDialog />
     </div>
   )
 }

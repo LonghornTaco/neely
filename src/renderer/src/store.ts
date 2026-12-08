@@ -15,6 +15,7 @@ import type {
   LaunchResult,
   SessionId,
   SessionInfo,
+  ShutdownProgress,
   Side
 } from '@shared/types'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings'
@@ -54,6 +55,8 @@ interface Store {
    * among the tiles. `reopening` is set while the undo is under way.
    */
   closed: { id: SessionId; dirName: string; index: number; reopening?: boolean } | null
+  /** Set once the app is quitting: how far ending the sessions has got. */
+  shutdown: ShutdownProgress | null
   /** The stage (below the toolbar) in px; geometry is computed against it. */
   area: Area
   /** Size each terminal was last fitted to (its pty size), mirrored from the registry. */
@@ -133,6 +136,7 @@ export const useStore = create<Store>()((set, get) => ({
   confirm: null,
   family: null,
   closed: null,
+  shutdown: null,
   area: initialArea(),
   natural: {},
 
@@ -170,7 +174,12 @@ export const useStore = create<Store>()((set, get) => ({
       return {
         sessions,
         natural,
-        closed: gone ? { id, dirName: gone.dirName, index: s.order.indexOf(id) } : s.closed,
+        // quitting closes everything: that is not a close to offer undoing
+        closed: s.shutdown
+          ? null
+          : gone
+            ? { id, dirName: gone.dirName, index: s.order.indexOf(id) }
+            : s.closed,
         family: s.family?.parent === id ? null : s.family,
         order: s.order.filter((x) => x !== id),
         layout: reduceLayout(s.layout, { type: 'remove', id })
@@ -347,6 +356,7 @@ export function initStore(): () => void {
   const offUpdated = window.am.onUpdated((info) => addSession(info))
   const offRemoved = window.am.onRemoved((id) => removeSession(id))
   const offConfirm = window.am.onConfirm((req) => askConfirm(req))
+  const offShutdown = window.am.onShutdown((shutdown) => useStore.setState({ shutdown }))
   const offReveal = window.am.onReveal((id) => {
     const s = useStore.getState()
     if (!(id in s.sessions)) return
@@ -386,6 +396,7 @@ export function initStore(): () => void {
     offUpdated()
     offRemoved()
     offConfirm()
+    offShutdown()
     offReveal()
     offUsage()
   }
