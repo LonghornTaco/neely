@@ -21,7 +21,8 @@ for the current user, without administrator rights, and adds a Start Menu and a 
 - The app keeps itself up to date (see Updates).
 - To remove it, use "Installed apps" in Windows Settings. Your settings in `%APPDATA%` are kept.
 
-macOS: there is no download yet; build it from source (see Build).
+macOS (Apple Silicon): download `neely-<version>-arm64.dmg` from the same page, open it and drag
+neely to Applications. If a release has no `.dmg`, build it from source (see Build).
 
 ## Requirements
 
@@ -66,9 +67,19 @@ npm run build:win    # build, then package dist/neely-<version>-setup.exe with e
 npm run build:mac    # build, then package dist/mac-arm64/neely.app and a .dmg
 ```
 
-`build:mac` makes an app for this machine: it is signed with whatever signing certificate is in
-your keychain and is not notarized, so it is not meant to be handed to other people. To install
-it, copy `dist/mac-arm64/neely.app` to `/Applications` (or open the `.dmg` and drag it there).
+`build:mac` signs the app with the "Developer ID Application" certificate in your keychain and,
+when these three variables are set, has Apple notarize it, which is what lets other people open
+it without a warning:
+
+```
+export APPLE_ID="you@example.com"                 # the Apple ID of the developer account
+export APPLE_APP_SPECIFIC_PASSWORD="xxxx-xxxx-xxxx-xxxx"  # made at account.apple.com
+export APPLE_TEAM_ID="XXXXXXXXXX"                 # on the Membership page of the account
+```
+
+Without the certificate or the variables it still builds, for this machine only: such an app is
+not meant to be handed to other people and does not update itself. To install the result, copy
+`dist/mac-arm64/neely.app` to `/Applications` (or open the `.dmg` and drag it there).
 The packaged app and `npm run dev` share one settings folder and only one copy runs at a time,
 so quit one before starting the other.
 
@@ -117,16 +128,19 @@ old uninstaller removes the new shortcuts, which have the same name).
 
 ## Updates
 
-The installed Windows app keeps itself up to date ("Install updates automatically" in the
+The installed app keeps itself up to date ("Install updates automatically" in the
 settings, on by default). It looks at this repository's GitHub releases a moment after it starts
 and every six hours, downloads a newer version in the background, and installs it the next time
 you quit. It never restarts by itself, because a restart ends every open session; a notification
-says when a version is ready. With the setting off it does not look. Not for the macOS app (an
-app can only update itself once it is signed) and not when run from source.
+says when a version is ready. With the setting off it does not look. Not when run from source,
+and not for a macOS app you built without a Developer ID certificate: macOS only lets a signed
+app replace itself.
 
-A release that installed copies can find needs three files from `dist/` attached to it:
-`neely-<version>-setup.exe`, its `.blockmap` and `latest.yml`. The release must not be a draft or
-a pre-release, and the repository must be public.
+A release that installed copies can find needs these files from `dist/` attached to it. For
+Windows: `neely-<version>-setup.exe`, its `.blockmap` and `latest.yml`. For macOS:
+`neely-<version>-arm64-mac.zip`, its `.blockmap` and `latest-mac.yml` (and the `.dmg`, for people
+to download). The release must not be a draft or a pre-release, and the repository must be
+public.
 
 ## Settings and session restore
 

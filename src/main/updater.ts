@@ -3,6 +3,15 @@ export const FIRST_CHECK_MS = 15_000
 /** How often it looks again while the app stays open. */
 export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
 
+/**
+ * Whether a macOS app is signed for distribution, from what `codesign -dvv` prints about it.
+ * Only such an app can update itself: macOS refuses to swap in a new version of an app that is
+ * unsigned or signed for this machine only (a local build).
+ */
+export function isDeveloperIdSigned(codesignOutput: string): boolean {
+  return /^Authority=Developer ID Application:/m.test(codesignOutput)
+}
+
 /** The part of electron-updater's `autoUpdater` that is used here. */
 export interface UpdaterLike {
   autoDownload: boolean

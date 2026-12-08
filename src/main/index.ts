@@ -1,6 +1,6 @@
 import { app, shell, BrowserWindow, dialog, Menu, Notification, Tray, session } from 'electron'
 import { homedir, tmpdir, userInfo } from 'node:os'
-import { execFileSync } from 'child_process'
+import { execFile, execFileSync } from 'child_process'
 import { autoUpdater } from 'electron-updater'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
@@ -37,7 +37,7 @@ import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
 import { forgetToastIdentity, registerToastIdentity } from './toastIdentity'
 import { LEGACY_DATA_DIR, migrateUserData } from './migrate'
-import { startUpdater } from './updater'
+import { isDeveloperIdSigned, startUpdater } from './updater'
 import { hidesOnClose, quitWarning, trayTooltip, type QuitWarning } from './trayState'
 
 const IS_MAC = process.platform === 'darwin'
@@ -445,9 +445,9 @@ app.whenReady().then(async () => {
   createTray()
   // The Dock shows Electron's icon until told otherwise; the window already has its own.
   if (IS_MAC) setAppIcon(iconStatus)
-  // Updates: the installed Windows app only. From source there is nothing to update, and a
-  // macOS app can only update itself once it is signed.
-  if (app.isPackaged && process.platform === 'win32')
+  // Updates: the installed app only (from source there is nothing to update). On macOS only
+  // an app signed for distribution can update itself, so a local build does not look.
+  const startUpdates = (): void => {
     startUpdater({
       updater: autoUpdater,
       enabled: () => settingOn('autoUpdate'),
@@ -463,6 +463,13 @@ app.whenReady().then(async () => {
       log: (message) => console.error(message),
       setTimeout,
       setInterval
+    })
+  }
+  if (app.isPackaged && process.platform === 'win32') startUpdates()
+  else if (app.isPackaged && IS_MAC)
+    // codesign describes the signature on stderr
+    execFile('codesign', ['-dvv', app.getPath('exe')], { timeout: 5000 }, (_err, _out, stderr) => {
+      if (isDeveloperIdSigned(String(stderr))) startUpdates()
     })
 })
 

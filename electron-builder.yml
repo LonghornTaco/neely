@@ -23,12 +23,17 @@ electronFuses:
   onlyLoadAppFromAsar: true
 mac:
   category: public.app-category.developer-tools
+  # The .dmg is what people download; the .zip is what an installed copy updates itself from.
   target:
     - dmg
+    - zip
+  hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
-  # No Developer ID certificate: the build is for this machine, not for distribution.
-  notarize: false
+  # Signed with the "Developer ID Application" certificate in the keychain, and notarized when
+  # APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID are set. Without them the build is
+  # for this machine only.
+  notarize: true
 dmg:
   artifactName: ${productName}-${version}-${arch}.${ext}
 win:

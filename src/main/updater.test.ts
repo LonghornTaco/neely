@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { CHECK_EVERY_MS, FIRST_CHECK_MS, startUpdater, type UpdaterLike } from './updater'
+import {
+  CHECK_EVERY_MS,
+  FIRST_CHECK_MS,
+  isDeveloperIdSigned,
+  startUpdater,
+  type UpdaterLike
+} from './updater'
 
 function setup(enabled = true): {
   updater: UpdaterLike & { checkForUpdates: ReturnType<typeof vi.fn> }
@@ -32,6 +38,26 @@ function setup(enabled = true): {
   const emit = (event: string, arg: unknown): void => listeners.get(event)?.(arg as never)
   return { updater, emit, timers, ready, logs, on, check }
 }
+
+describe('isDeveloperIdSigned', () => {
+  it('is true for an app signed with a Developer ID certificate', () => {
+    const out = [
+      'Executable=/Applications/neely.app/Contents/MacOS/neely',
+      'Identifier=com.longhorntaco.neely',
+      'Authority=Developer ID Application: Some Name (ABCDE12345)',
+      'Authority=Developer ID Certification Authority',
+      'Authority=Apple Root CA'
+    ].join('\n')
+    expect(isDeveloperIdSigned(out)).toBe(true)
+  })
+
+  it('is false for a local build: signed for development, ad hoc, or not at all', () => {
+    expect(isDeveloperIdSigned('Authority=Apple Development: someone (ABCDE12345)')).toBe(false)
+    expect(isDeveloperIdSigned('Signature=adhoc')).toBe(false)
+    expect(isDeveloperIdSigned('code object is not signed at all')).toBe(false)
+    expect(isDeveloperIdSigned('')).toBe(false)
+  })
+})
 
 describe('startUpdater', () => {
   it('downloads in the background and installs on quit, never by itself', () => {
