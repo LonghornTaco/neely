@@ -12,6 +12,15 @@ files:
   - '!{docs,scripts,.superpowers}/**'
 asarUnpack:
   - resources/**
+# The packaged program is the app and nothing else: it does not take Node options or a debugger
+# from its environment or command line, and it runs only the app.asar it was shipped with,
+# unchanged. runAsNode stays on: node-pty starts a helper with it on Windows (child_process.fork).
+electronFuses:
+  runAsNode: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
 mac:
   category: public.app-category.developer-tools
   target:

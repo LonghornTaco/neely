@@ -1,5 +1,11 @@
 import { create } from 'zustand'
-import { initialLayout, reduceLayout, type Layout, type LayoutAction } from '@shared/layout'
+import {
+  activeId,
+  initialLayout,
+  reduceLayout,
+  type Layout,
+  type LayoutAction
+} from '@shared/layout'
 import { AGENTS, DEFAULT_AGENT, isAgentKind, pickAgent, type AgentKind } from '@shared/agents'
 import { moveTo, placeAt } from '@shared/order'
 import type {
@@ -164,9 +170,7 @@ export const useStore = create<Store>()((set, get) => ({
       return {
         sessions,
         natural,
-        closed: gone
-          ? { id, dirName: gone.dirName, index: s.order.indexOf(id) }
-          : s.closed,
+        closed: gone ? { id, dirName: gone.dirName, index: s.order.indexOf(id) } : s.closed,
         family: s.family?.parent === id ? null : s.family,
         order: s.order.filter((x) => x !== id),
         layout: reduceLayout(s.layout, { type: 'remove', id })
@@ -345,7 +349,11 @@ export function initStore(): () => void {
   const offConfirm = window.am.onConfirm((req) => askConfirm(req))
   const offReveal = window.am.onReveal((id) => {
     const s = useStore.getState()
-    if (id in s.sessions) s.dispatchLayout({ type: 'pick', id })
+    if (!(id in s.sessions)) return
+    const wasActive = activeId(s.layout) === id
+    s.dispatchLayout({ type: 'reveal', id })
+    // like a click into its pane: a finished session the user comes to turns idle
+    if (!wasActive) window.am.notifyFocused(id)
   })
   void window.am.getSettings().then(
     (settings) => useStore.setState({ settings }),

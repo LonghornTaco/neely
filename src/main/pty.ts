@@ -75,7 +75,8 @@ export function killProcessTree(
 ): Promise<void> {
   if (platform !== 'win32') return killPosixTree(pid)
   return new Promise((resolve, reject) => {
-    execFile('taskkill', ['/PID', String(pid), '/T', '/F'], (err) =>
+    // windowsHide: the packaged app has no console, so taskkill would flash one of its own
+    execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, (err) =>
       err ? reject(err) : resolve()
     )
   })

@@ -98,7 +98,10 @@ function loadWebgl(e: Entry): void {
   try {
     const gl = new WebglAddon()
     gl.onContextLoss(() => {
-      if (e.webgl === gl) disposeWebgl(e)
+      if (e.webgl !== gl) return
+      disposeWebgl(e)
+      // Back on the DOM renderer, whose cell is wider: fit again or the last columns are cut off.
+      refitAfterRender(e)
     })
     e.term.loadAddon(gl)
     e.webgl = gl

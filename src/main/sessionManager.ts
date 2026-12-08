@@ -17,6 +17,7 @@ import { initialStatus, reduceStatus, type StatusEvent, type StatusState } from 
 import { SECRET_ENV, SESSION_ENV, type AgentAdapter } from './adapters/types'
 import type { HookEvent } from './hookServer'
 import type { SessionShell } from './shell'
+import { sessionSecret } from './sessionSecret'
 
 export interface PtyLike {
   pid: number
@@ -70,6 +71,7 @@ export interface SessionManagerDeps {
   shell: SessionShell
   /** The agents a session can run; the first is used when none is named. */
   adapters: AgentAdapter[]
+  /** The run's secret, as given to the hook server; each session gets one derived from it. */
   secret: string
   baseEnv: Record<string, string>
   now(): number
@@ -128,6 +130,10 @@ interface Session {
   shellTail?: ShellTail
   /** A read for shells is under way: the next one waits for the next hook or tick. */
   shellsReading?: boolean
+  /** A read of the git state is under way. */
+  gitReading?: boolean
+  /** Another read of the git state was asked for meanwhile: it runs when this one is done. */
+  gitStale?: boolean
 }
 
 /** What it takes to open the session again: its folder, agent and (once known) conversation. */
@@ -155,7 +161,12 @@ export class SessionManager {
    */
   private killing: Promise<void> = Promise.resolve()
   /** The session closed last, so that the close can be undone; `ended` settles once it is gone. */
-  private lastClosed?: { id: SessionId; saved: SavedSession; ended: Promise<void> }
+  private lastClosed?: {
+    id: SessionId
+    saved: SavedSession
+    ended: Promise<void>
+    session: Session
+  }
 
   constructor(private deps: SessionManagerDeps) {}
 
@@ -173,7 +184,7 @@ export class SessionManager {
     if (!adapter) throw new Error(`Unknown agent: ${agent}`)
     if (!d.dirExists(dir.path)) throw new Error(`Directory not found: ${dir.path}`)
     const id = randomUUID()
-    const env = { ...d.baseEnv, [SESSION_ENV]: id, [SECRET_ENV]: d.secret }
+    const env = { ...d.baseEnv, [SESSION_ENV]: id, [SECRET_ENV]: sessionSecret(d.secret, id) }
     const pty = d.ptyFactory(d.shell.file, d.shell.args(adapter.command(mode, conversationId)), {
       cwd: dir.path,
       cols,
@@ -249,14 +260,20 @@ export class SessionManager {
   /**
    * Undoes the last close, if `id` is the session that was closed last: it is opened again as it
    * was saved, once its old processes have ended (two agents must not write one conversation).
-   * Works once; null when there is nothing to undo.
+   * Works once; null when there is nothing to undo. Throws when the old processes could not be
+   * ended and its terminal has not exited: the agent may still be running.
    */
   async reopen(id: SessionId, cols: number, rows: number): Promise<SessionInfo | null> {
     const closed = this.lastClosed
     if (!closed || closed.id !== id) return null
     this.lastClosed = undefined
-    await closed.ended.catch(() => undefined)
+    const killed = await closed.ended.then(
+      () => true,
+      () => false
+    )
     if (this.closingAll) return null
+    if (!killed && !closed.session.gone)
+      throw new Error('The closed session could not be ended and may still be running.')
     return this.launchSaved(closed.saved, cols, rows)
   }
 
@@ -342,16 +359,31 @@ export class SessionManager {
   private async refreshGit(s: Session): Promise<void> {
     const { readGit } = this.deps
     if (!readGit) return
-    s.gitReadAt = this.deps.now()
-    let git: GitInfo | null
-    try {
-      git = await readGit(s.info.dirPath)
-    } catch {
+    // One read at a time per session: a burst of hooks must not pile up git processes, and an
+    // older answer must not arrive after a newer one.
+    if (s.gitReading) {
+      s.gitStale = true
       return
     }
-    if (this.sessions.get(s.info.id) !== s || sameGit(s.info.git, git)) return
-    s.info = { ...s.info, git }
-    this.deps.emitUpdated({ ...s.info })
+    s.gitReading = true
+    try {
+      do {
+        s.gitStale = false
+        s.gitReadAt = this.deps.now()
+        let git: GitInfo | null
+        try {
+          git = await readGit(s.info.dirPath)
+        } catch {
+          continue // not known this time: what is shown stays
+        }
+        if (this.sessions.get(s.info.id) !== s) return
+        if (sameGit(s.info.git, git)) continue
+        s.info = { ...s.info, git }
+        this.deps.emitUpdated({ ...s.info })
+      } while (s.gitStale && this.sessions.get(s.info.id) === s)
+    } finally {
+      s.gitReading = false
+    }
   }
 
   private async refreshSubagents(s: Session): Promise<void> {
@@ -412,8 +444,11 @@ export class SessionManager {
   private async refreshContext(s: Session): Promise<void> {
     const { readContext } = this.deps
     if (!readContext || !s.transcriptPath) return
-    const usage = await readContext(s.transcriptPath, s.adapter).catch(() => null)
+    const from = s.transcriptPath
+    const usage = await readContext(from, s.adapter).catch(() => null)
     if (!usage || this.sessions.get(s.info.id) !== s || s.info.ended) return
+    // a different conversation since (/clear, /resume): these figures are the old one's
+    if (s.transcriptPath !== from) return
     this.setContext(s, usage.window || !s.window ? usage : { ...usage, window: s.window })
   }
 
@@ -462,7 +497,7 @@ export class SessionManager {
     this.deps.emitRemoved(id)
     this.savedChanged()
     const done = wasLive ? this.end(s) : Promise.resolve()
-    if (!this.closingAll) this.lastClosed = { id, saved: savedOf(s), ended: done }
+    if (!this.closingAll) this.lastClosed = { id, saved: savedOf(s), ended: done, session: s }
     if (!wasLive) return
     this.ending.add(done)
     try {
@@ -482,6 +517,9 @@ export class SessionManager {
 
   /** Kills what is left of the session's processes, then waits a moment for its pty to exit. */
   private async kill(s: Session): Promise<void> {
+    // Its terminal has exited (while it was asked to quit, or while waiting its turn here): the
+    // process id is free to be given to another program, which must not be killed in its place.
+    if (s.gone) return
     try {
       await this.deps.killTree(s.pty.pid)
     } catch (err) {

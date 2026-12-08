@@ -13,6 +13,7 @@ import {
 } from './sessionManager'
 import { HOOK_GRACE_MS, QUIET_MS } from '@shared/status'
 import { SESSION_ENV, SECRET_ENV, type AgentAdapter } from './adapters/types'
+import { sessionSecret } from './sessionSecret'
 import type { SessionInfo } from '@shared/types'
 import type { SubagentInfo } from '@shared/subagents'
 
@@ -109,7 +110,11 @@ describe('SessionManager', () => {
     expect(c.calls[0].opts.cwd).toBe(dir.path)
     expect(c.calls[0].opts.cols).toBe(100)
     expect(c.calls[0].opts.rows).toBe(30)
-    expect(c.calls[0].opts.env).toEqual({ PATH: 'x', [SESSION_ENV]: info.id, [SECRET_ENV]: 'sek' })
+    expect(c.calls[0].opts.env).toEqual({
+      PATH: 'x',
+      [SESSION_ENV]: info.id,
+      [SECRET_ENV]: sessionSecret('sek', info.id)
+    })
     expect(info).toMatchObject({
       dirName: 'proj',
       dirPath: dir.path,
@@ -243,7 +248,8 @@ describe('SessionManager', () => {
       }, 5)
     })
     c.deps.wait.mockImplementation(
-      (ms: number) => new Promise<void>((resolve) => (ms === EXIT_SETTLE_MS ? undefined : resolve()))
+      (ms: number) =>
+        new Promise<void>((resolve) => (ms === EXIT_SETTLE_MS ? undefined : resolve()))
     )
     await c.m.closeAll()
     expect(c.events.filter((e) => e !== 'removed')).toEqual([
@@ -289,8 +295,21 @@ describe('SessionManager', () => {
     expect(c.deps.killTree).not.toHaveBeenCalled()
     c.ptys[0].exitCb() // the shell went away on its own: no need to sit out the grace period
     await closing
-    expect(c.deps.killTree).toHaveBeenCalledWith(4242)
+    // and nothing to kill: its process id may belong to another program by now
+    expect(c.deps.killTree).not.toHaveBeenCalled()
     release()
+  })
+
+  it('a session that exits while it waits behind another kill is not killed', async () => {
+    c.m.launch(dir, 'new', 80, 24)
+    c.m.launch(dir, 'new', 80, 24)
+    c.ptys.forEach((p, i) => (p.pid = 100 + i))
+    c.deps.killTree.mockImplementation(async (pid: number) => {
+      c.events.push(`kill ${pid}`)
+      c.ptys[1].exitCb() // the second one goes away on its own during the first kill
+    })
+    await c.m.closeAll()
+    expect(c.events.filter((e) => e.startsWith('kill'))).toEqual(['kill 100'])
   })
 
   it('close() of an ended session sends nothing and kills nothing', async () => {
@@ -640,6 +659,7 @@ describe('SessionManager', () => {
             carry: Buffer.alloc(0),
             scan: {
               pending: new Map(),
+              stopping: new Map(),
               shells: new Map(),
               waiting: new Set(waiting ? ['k1'] : [])
             }
@@ -732,6 +752,7 @@ describe('SessionManager', () => {
             carry: Buffer.alloc(0),
             scan: {
               pending: new Map(),
+              stopping: new Map(),
               shells: new Map(running ? [['bshell001', record]] : []),
               waiting: new Set()
             }
@@ -892,6 +913,27 @@ describe('SessionManager', () => {
       expect(x.calls).toHaveLength(2)
     })
 
+    it('a session that could not be ended is not reopened: its agent may still be running', async () => {
+      const x = withSaved()
+      const a = x.m.launch(dir, 'new', 80, 24)
+      x.deps.killTree.mockRejectedValueOnce(new Error('boom'))
+      await expect(x.m.close(a.id)).rejects.toThrow('boom')
+      await expect(x.m.reopen(a.id, 80, 24)).rejects.toThrow('may still be running')
+      expect(x.calls).toHaveLength(1)
+    })
+
+    it('a session whose kill failed is reopened once its terminal has exited', async () => {
+      const x = withSaved()
+      const a = x.m.launch(dir, 'new', 80, 24)
+      x.deps.killTree.mockImplementationOnce(async () => {
+        x.ptys[0].exitCb()
+        throw new Error('boom')
+      })
+      await expect(x.m.close(a.id)).rejects.toThrow('boom')
+      expect(await x.m.reopen(a.id, 80, 24)).not.toBeNull()
+      expect(x.calls).toHaveLength(2)
+    })
+
     it('nothing can be reopened after the app has shut down', async () => {
       const x = withSaved()
       const a = x.m.launch(dir, 'new', 80, 24)
@@ -910,6 +952,33 @@ describe('SessionManager', () => {
       const err = vi.spyOn(console, 'error').mockImplementation(() => {})
       expect(() => m.launch(dir, 'new', 80, 24)).not.toThrow()
       err.mockRestore()
+    })
+  })
+
+  describe('context usage across a change of conversation', () => {
+    it('a read of the old transcript that ends after the change is dropped', async () => {
+      vi.useFakeTimers()
+      try {
+        const c2 = setup()
+        let finishOld: (u: { tokens: number; model: string }) => void = () => {}
+        const readContext = vi.fn(
+          (p: string) =>
+            new Promise<{ tokens: number; model: string } | null>((resolve) => {
+              if (p === 'OLD.jsonl') finishOld = resolve
+              else resolve(null)
+            })
+        )
+        const m = new SessionManager({ ...c2.deps, readContext })
+        const { id } = m.launch(dir, 'new', 80, 24)
+        m.handleHook({ sessionId: id, name: 'Stop', transcriptPath: 'OLD.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        m.handleHook({ sessionId: id, name: 'SessionStart', transcriptPath: 'NEW.jsonl' })
+        finishOld({ tokens: 999, model: 'claude-fable-5-2' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(m.list()[0].context).toBeUndefined()
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 
@@ -948,6 +1017,53 @@ describe('SessionManager', () => {
         await vi.advanceTimersByTimeAsync(0)
         expect(x.readGit).toHaveBeenCalledTimes(3)
         expect(x.m.list()[0].git).toMatchObject({ branch: 'feat/x', changes: 2 })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('reads one at a time: hooks during a read lead to one more read, not one each', async () => {
+      vi.useFakeTimers()
+      try {
+        const c2 = setup()
+        const done: ((g: typeof main) => void)[] = []
+        const readGit = vi.fn((_dir: string) => new Promise<typeof main>((r) => done.push(r)))
+        const m = new SessionManager({ ...c2.deps, readGit })
+        const { id } = m.launch(dir, 'new', 80, 24)
+        for (let i = 0; i < 3; i++) {
+          m.handleHook({ sessionId: id, name: 'PostToolUse' })
+          await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        }
+        expect(readGit).toHaveBeenCalledTimes(1)
+        done[0](main)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(readGit).toHaveBeenCalledTimes(2)
+        done[1]({ ...main, changes: 4 })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(readGit).toHaveBeenCalledTimes(2)
+        expect(m.list()[0].git).toMatchObject({ changes: 4 })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a read that fails keeps what was shown', async () => {
+      vi.useFakeTimers()
+      try {
+        let fail = false
+        const c2 = setup()
+        const readGit = vi.fn(async (_dir: string) => {
+          if (fail) throw new Error('timed out')
+          return main
+        })
+        const m = new SessionManager({ ...c2.deps, readGit })
+        const { id } = m.launch(dir, 'new', 80, 24)
+        await vi.advanceTimersByTimeAsync(0)
+        fail = true
+        m.handleHook({ sessionId: id, name: 'Stop' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(readGit).toHaveBeenCalledTimes(2)
+        expect(m.list()[0].git).toEqual(main)
       } finally {
         vi.useRealTimers()
       }

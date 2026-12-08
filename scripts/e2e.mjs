@@ -1638,6 +1638,16 @@ async function main() {
     })
     results.quitPath = busy ? 'app.quit (a session was busy)' : 'window close'
     saveResults()
+    // A failed step must show in the exit code: the app would otherwise quit with 0.
+    const failedSteps = Object.entries(results.steps)
+      .filter(([, r]) => r.ok === false)
+      .map(([name]) => name)
+    if (failedSteps.length > 0)
+      app.once('will-quit', (e) => {
+        e.preventDefault()
+        console.error(`failed steps: ${failedSteps.join(', ')}`)
+        app.exit(1)
+      })
     if (win && !win.isDestroyed() && !busy) win.close()
     else app.quit()
     setTimeout(() => {

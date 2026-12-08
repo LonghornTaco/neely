@@ -4,10 +4,23 @@ import {
   existsOnPath,
   isAllowedExternalUrl,
   isDirEntryList,
+  isFromWindow,
   isLaunchMode,
   isPositiveInt,
   isTerminalDim
 } from './ipcValidation'
+
+describe('isFromWindow', () => {
+  const frame = {}
+  const win = { isDestroyed: () => false, webContents: { mainFrame: frame } }
+  it('takes messages from the top frame of the window only', () => {
+    expect(isFromWindow({ senderFrame: frame }, win)).toBe(true)
+    expect(isFromWindow({ senderFrame: {} }, win)).toBe(false)
+    expect(isFromWindow({ senderFrame: null }, win)).toBe(false)
+    expect(isFromWindow({ senderFrame: frame }, null)).toBe(false)
+    expect(isFromWindow({ senderFrame: frame }, { ...win, isDestroyed: () => true })).toBe(false)
+  })
+})
 
 describe('isPositiveInt', () => {
   it('accepts positive integers only', () => {
@@ -20,7 +33,8 @@ describe('isPositiveInt', () => {
 describe('isTerminalDim', () => {
   it('accepts integers from 1 to 1000', () => {
     for (const v of [1, 80, 1000]) expect(isTerminalDim(v)).toBe(true)
-    for (const v of [0, -1, 1001, 100000, 1.5, NaN, '80', null]) expect(isTerminalDim(v)).toBe(false)
+    for (const v of [0, -1, 1001, 100000, 1.5, NaN, '80', null])
+      expect(isTerminalDim(v)).toBe(false)
   })
 })
 

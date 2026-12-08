@@ -4,6 +4,7 @@ import type { AddressInfo } from 'net'
 import { extractTranscriptPath, parseStatusLine, type StatusReport } from '@shared/context'
 import { parseRateLimits, type AccountUsage } from '@shared/usage'
 import { SECRET_HEADER, SESSION_HEADER, STATUS_ROUTE } from './adapters/types'
+import { sessionSecret } from './sessionSecret'
 
 /**
  * Only the start of a body is kept: enough to find a hook's transcript_path, never its tool
@@ -43,6 +44,7 @@ function asciiJson(value: unknown): string {
 }
 
 export function startHookServer(opts: {
+  /** The run's secret; what a session must send is `sessionSecret(secret, its id)`. */
   secret: string
   onEvent(e: HookEvent): void
   /**
@@ -71,9 +73,11 @@ export function startHookServer(opts: {
     const isStatus = parts.length === 1 && parts[0] === STATUS_ROUTE
     if (!isStatus && (parts[0] !== 'hook' || parts.length < 2 || parts.length > 3))
       return reply(404)
-    if (!secretMatches(opts.secret, header(req, SECRET_HEADER))) return reply(403)
     const sessionId = header(req, SESSION_HEADER)
     if (!sessionId) return reply(400)
+    // Each session has a secret of its own: one session's secret does not speak for another.
+    if (!secretMatches(sessionSecret(opts.secret, sessionId), header(req, SECRET_HEADER)))
+      return reply(403)
 
     if (isStatus) {
       req.on('end', () => {

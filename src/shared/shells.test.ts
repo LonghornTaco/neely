@@ -199,16 +199,47 @@ describe('scanShellLines', () => {
     expect(shellKids(scan).map((k) => k.id)).toEqual(['bother001'])
   })
 
-  it('drops it when Claude stops it', () => {
-    const scan = newShellScan()
-    const stop = JSON.stringify({
+  const stopCall = (tool: string, input: object): string =>
+    JSON.stringify({
       type: 'assistant',
       timestamp: at(5000),
+      message: { content: [{ type: 'tool_use', id: 'stop1', name: tool, input }] }
+    })
+
+  it('drops it once Claude has stopped it, not when Claude asks to', () => {
+    const scan = newShellScan()
+    const stop = stopCall('TaskStop', { task_id: 'bwnr1s3gz' })
+    scanShellLines(scan, [start('u1', CMD), running('u1', 'bwnr1s3gz'), stop], 0, 0)
+    expect(shellKids(scan).map((k) => k.id)).toEqual(['bwnr1s3gz'])
+    scanShellLines(scan, [stopResult('bwnr1s3gz')], 0, 0)
+    expect(shellKids(scan)).toEqual([])
+  })
+
+  it('keeps it when the stop is refused or fails: it is still running', () => {
+    const scan = newShellScan()
+    const stop = stopCall('TaskStop', { task_id: 'bwnr1s3gz' })
+    scanShellLines(
+      scan,
+      [start('u1', CMD), running('u1', 'bwnr1s3gz'), stop, stopResult('bwnr1s3gz', false)],
+      0,
+      0
+    )
+    expect(shellKids(scan).map((k) => k.id)).toEqual(['bwnr1s3gz'])
+  })
+
+  it('drops it on any stop result that is not an error, whatever its wording', () => {
+    const scan = newShellScan()
+    const stop = stopCall('KillShell', { shell_id: 'bwnr1s3gz' })
+    const done = JSON.stringify({
+      type: 'user',
+      timestamp: at(5100),
+      toolUseResult: { shell_id: 'bwnr1s3gz' },
       message: {
-        content: [{ type: 'tool_use', id: 'u2', name: 'TaskStop', input: { task_id: 'bwnr1s3gz' } }]
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'stop1', content: 'Shell killed' }]
       }
     })
-    scanShellLines(scan, [start('u1', CMD), running('u1', 'bwnr1s3gz'), stop], 0, 0)
+    scanShellLines(scan, [start('u1', CMD), running('u1', 'bwnr1s3gz'), stop, done], 0, 0)
     expect(shellKids(scan)).toEqual([])
   })
 

@@ -41,6 +41,19 @@ export function isAllowedExternalUrl(v: unknown): v is string {
   }
 }
 
+/**
+ * True when a message came from the top frame of the app's own window. Nothing else has a
+ * reason to talk to main: a frame inside the page, or another window, is not the app.
+ */
+export function isFromWindow(
+  e: { senderFrame: unknown },
+  win: { isDestroyed(): boolean; webContents: { mainFrame: unknown } } | null
+): boolean {
+  return (
+    !!win && !win.isDestroyed() && !!e.senderFrame && e.senderFrame === win.webContents.mainFrame
+  )
+}
+
 function isFileOnDisk(p: string): boolean {
   try {
     return fs.statSync(p).isFile()

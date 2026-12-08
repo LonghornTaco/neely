@@ -2,7 +2,7 @@ import type { AgentKind } from '@shared/agents'
 import type { ContextUsage } from '@shared/context'
 import type { LaunchMode } from '@shared/types'
 
-/** Every session gets its id and the run's secret in these variables; its hooks send them back. */
+/** Every session gets its id and a secret of its own in these variables; its hooks send them back. */
 export const SESSION_ENV = 'AGENT_MANAGER_SESSION'
 export const SECRET_ENV = 'AGENT_MANAGER_SECRET'
 export const SESSION_HEADER = 'X-AM-Session'

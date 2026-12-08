@@ -7,6 +7,7 @@ export type Layout =
 
 export type LayoutAction =
   | { type: 'pick'; id: SessionId }
+  | { type: 'reveal'; id: SessionId }
   | { type: 'dock'; side: Side }
   | { type: 'full' }
   | { type: 'activate'; side: Side }
@@ -45,6 +46,12 @@ export function reduceLayout(l: Layout, a: LayoutAction): Layout {
       if (paneIds(l).includes(a.id)) return l;
       if (l.mode === 'full') return { mode: 'full', id: a.id };
       return { ...l, [l.active]: a.id };
+    case 'reveal': {
+      // Like a pick, and the session also gets the keyboard when it is already in a split pane.
+      const shown = reduceLayout(l, { type: 'pick', id: a.id });
+      if (shown.mode !== 'split' || shown[shown.active] === a.id) return shown;
+      return { ...shown, active: other(shown.active) };
+    }
     case 'activate':
       return l.mode === 'split' ? { ...l, active: a.side } : l;
     case 'full': {

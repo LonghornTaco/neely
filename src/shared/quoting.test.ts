@@ -24,6 +24,11 @@ describe('quoteDroppedPaths', () => {
       `"C:\\Users\\O'Brien\\my pics\\a.png"`
     )
   })
+  it('leaves out a path with a line break or another control character in its name', () => {
+    expect(quoteDroppedPaths(['/tmp/a\nrm -rf x', '/tmp/b.png', '/tmp/c\x1b[201~'])).toBe(
+      '/tmp/b.png'
+    )
+  })
   it('returns empty string for no paths', () => {
     expect(quoteDroppedPaths([])).toBe('')
   })

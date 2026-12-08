@@ -1,6 +1,7 @@
 import http from 'http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { startHookServer, type HookEvent } from './hookServer'
+import { sessionSecret } from './sessionSecret'
 
 const SECRET = 'topsecret'
 let closer: (() => Promise<void>) | null = null
@@ -40,7 +41,7 @@ function req(
   })
 }
 
-const good = { 'X-AM-Secret': SECRET, 'X-AM-Session': 's1' }
+const good = { 'X-AM-Secret': sessionSecret(SECRET, 's1'), 'X-AM-Session': 's1' }
 
 describe('hook server', () => {
   it('accepts a valid Stop event', async () => {
@@ -61,6 +62,14 @@ describe('hook server', () => {
     const { port, onEvent } = await setup()
     const r = await req(port, 'POST', '/hook/Stop', { ...good, 'X-AM-Secret': 'nope' })
     expect(r.status).toBe(403)
+    expect(onEvent).not.toHaveBeenCalled()
+  })
+  it("rejects the run's own secret, and one session's secret used for another", async () => {
+    const { port, onEvent } = await setup()
+    const run = await req(port, 'POST', '/hook/Stop', { ...good, 'X-AM-Secret': SECRET })
+    expect(run.status).toBe(403)
+    const other = await req(port, 'POST', '/hook/Stop', { ...good, 'X-AM-Session': 's2' })
+    expect(other.status).toBe(403)
     expect(onEvent).not.toHaveBeenCalled()
   })
   it('rejects a missing secret with 403', async () => {

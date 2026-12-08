@@ -1,4 +1,5 @@
 import { decideKey } from './keys'
+import { isTerminalReply } from './replies'
 
 export interface InputDeps {
   isInteractive: () => boolean
@@ -10,9 +11,16 @@ export interface InputDeps {
 
 type KeyEventLike = Parameters<typeof decideKey>[0] & { preventDefault: () => void }
 
-/** Pty input from xterm (typing, paste). Only interactive panes may send input. */
-export function handleTermData(deps: Pick<InputDeps, 'isInteractive' | 'write'>, data: string): void {
-  if (!deps.isInteractive()) return
+/**
+ * Pty input from xterm. Only interactive panes may send typing and pasted text. The terminal's
+ * own answers to the program's questions go through from any pane: an agent in a grid tile that
+ * asks where the cursor is would otherwise wait for an answer that never comes.
+ */
+export function handleTermData(
+  deps: Pick<InputDeps, 'isInteractive' | 'write'>,
+  data: string
+): void {
+  if (!deps.isInteractive() && !isTerminalReply(data)) return
   deps.write(data)
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SHUTDOWN_TIMEOUT_MS, settleWithin } from './shutdown'
+import { SHUTDOWN_TIMEOUT_MS, settleWithin, shutdownTimeoutMs } from './shutdown'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -8,6 +8,10 @@ afterEach(() => {
 describe('settleWithin', () => {
   it('is 10 s for shutdown', () => {
     expect(SHUTDOWN_TIMEOUT_MS).toBe(10000)
+  })
+  it('allows more time for each open session, which are ended one after the other', () => {
+    expect(shutdownTimeoutMs(0)).toBe(10000)
+    expect(shutdownTimeoutMs(20)).toBe(50000)
   })
   it('resolves true when the promise resolves in time', async () => {
     await expect(settleWithin(Promise.resolve(1), 1000)).resolves.toBe(true)

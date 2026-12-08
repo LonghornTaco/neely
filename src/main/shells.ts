@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { newShellScan, scanShellLines, type ShellRecord, type ShellScan } from '@shared/shells'
 import type { TranscriptEntry } from '@shared/subagents'
+import { readTail, realPathInside } from './files'
 
 /** The first look at a transcript reads at most this much of its end. */
 const FIRST_READ = 4 * 1024 * 1024
@@ -92,17 +93,8 @@ export async function allowedOutputFile(
   const file = shell.outputFile
   if (!file || !path.isAbsolute(file)) return null
   if (path.basename(file) !== `${shell.id}.output`) return null
-  try {
-    const real = (await fs.realpath(file)).toLowerCase()
-    if (path.basename(path.dirname(real)) !== 'tasks') return null
-    for (const root of roots) {
-      const base = (await fs.realpath(root).catch(() => '')).toLowerCase()
-      if (base && real.startsWith(base.endsWith(path.sep) ? base : base + path.sep)) return real
-    }
-  } catch {
-    // no such file (yet)
-  }
-  return null
+  const real = await realPathInside(file, roots)
+  return real && path.basename(path.dirname(real)).toLowerCase() === 'tasks' ? real : null
 }
 
 /** The read-only view of a shell: the command, then the end of what it has printed. */
@@ -114,22 +106,15 @@ export async function readShellOutput(
   if (shell.command) entries.push({ kind: 'bash', text: shell.command })
   const file = await allowedOutputFile(shell, roots)
   if (!file) return entries
-  let handle: fs.FileHandle | undefined
   try {
-    handle = await fs.open(file, 'r')
-    const { size } = await handle.stat()
-    const length = Math.min(size, OUTPUT_READ)
-    const buf = Buffer.alloc(length)
-    await handle.read(buf, 0, length, size - length)
+    const { buf, size } = await readTail(file, OUTPUT_READ)
     let text = buf.toString('utf8')
     // a read that starts mid-file starts mid-line
-    if (length < size) text = `...\n${text.slice(text.indexOf('\n') + 1)}`
+    if (buf.length < size) text = `...\n${text.slice(text.indexOf('\n') + 1)}`
     text = text.replace(ANSI, '').replace(/\r\n/g, '\n').trimEnd()
     if (text) entries.push({ kind: 'out', text })
   } catch {
     // unreadable: the command alone is shown
-  } finally {
-    await handle?.close()
   }
   return entries
 }

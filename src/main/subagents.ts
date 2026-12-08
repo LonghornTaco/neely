@@ -7,10 +7,20 @@ import {
   type SubagentInfo,
   type TranscriptEntry
 } from '@shared/subagents'
+import { readTail } from './files'
 
 /** At most this much of the end of a subagent transcript is read for the view. */
 const MAX_READ = 4 * 1024 * 1024
 const FILE = /^agent-([A-Za-z0-9_-]{1,64})\.jsonl$/
+
+/**
+ * Says which file to open for a path, or null when it must not be read. The app passes a check
+ * that follows links and keeps reads inside the agents' data folders; the default reads the
+ * path as given.
+ */
+export type FileCheck = (file: string) => Promise<string | null>
+
+const asGiven: FileCheck = async (file) => file
 
 interface Meta {
   agentType?: unknown
@@ -18,9 +28,11 @@ interface Meta {
   finished?: unknown
 }
 
-async function readMeta(file: string): Promise<Meta> {
+async function readMeta(file: string, check: FileCheck): Promise<Meta> {
   try {
-    const v: unknown = JSON.parse(await fs.readFile(file, 'utf8'))
+    const real = await check(file)
+    if (!real) return {}
+    const v: unknown = JSON.parse(await fs.readFile(real, 'utf8'))
     return typeof v === 'object' && v !== null ? (v as Meta) : {}
   } catch {
     return {}
@@ -34,12 +46,15 @@ async function readMeta(file: string): Promise<Meta> {
  * an agent also stops while it waits on background work of its own: the caller decides which
  * ones are still children. Only those started at or after `since` are returned, so a resumed
  * session does not show the children of its earlier runs. Read-only; a missing folder is empty.
+ * Every folder and file is passed through `check` before it is read.
  */
 export async function listSubagents(
   transcriptPath: string,
-  since: number
+  since: number,
+  check: FileCheck = asGiven
 ): Promise<SubagentInfo[]> {
-  const dir = subagentDirFor(transcriptPath, path.sep)
+  const given = subagentDirFor(transcriptPath, path.sep)
+  const dir = given && (await check(given))
   if (!dir) return []
   let names: string[]
   try {
@@ -52,9 +67,11 @@ export async function listSubagents(
       const m = FILE.exec(name)
       if (!m) return null
       try {
-        const stat = await fs.stat(path.join(dir, name))
+        const file = await check(path.join(dir, name))
+        if (!file) return null
+        const stat = await fs.stat(file)
         if (stat.birthtimeMs < since) return null
-        const meta = await readMeta(path.join(dir, `agent-${m[1]}.meta.json`))
+        const meta = await readMeta(path.join(dir, `agent-${m[1]}.meta.json`), check)
         const finished = meta.finished === true
         return {
           id: m[1],
@@ -74,24 +91,20 @@ export async function listSubagents(
     .sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
 }
 
-/** The read-only view of one subagent's transcript; empty if it cannot be read. */
+/** The read-only view of one subagent's transcript; empty if it cannot or must not be read. */
 export async function readSubagentTranscript(
   transcriptPath: string,
-  agentId: string
+  agentId: string,
+  check: FileCheck = asGiven
 ): Promise<TranscriptEntry[]> {
   const dir = subagentDirFor(transcriptPath, path.sep)
   if (!dir || !isAgentId(agentId)) return []
-  let handle: fs.FileHandle | undefined
   try {
-    handle = await fs.open(path.join(dir, `agent-${agentId}.jsonl`), 'r')
-    const { size } = await handle.stat()
-    const length = Math.min(size, MAX_READ)
-    const buf = Buffer.alloc(length)
-    await handle.read(buf, 0, length, size - length)
+    const file = await check(path.join(dir, `agent-${agentId}.jsonl`))
+    if (!file) return []
+    const { buf } = await readTail(file, MAX_READ)
     return parseSubagentEntries(buf.toString('utf8').split('\n'))
   } catch {
     return []
-  } finally {
-    await handle?.close()
   }
 }

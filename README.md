@@ -240,7 +240,8 @@ Each session's status is a small state machine in `src/shared/status.ts`, fed by
 
 1. Claude Code hooks (primary). The generated `claude-hooks.json` adds HTTP hooks that post to a
    server in the app's main process, listening on `127.0.0.1` only. Each request carries the
-   session id and a per-run secret (both passed to the session as environment variables);
+   session id and that session's secret (both passed to the session as environment variables;
+   the secret is derived from a per-run secret and is good for that session only);
    anything else is rejected. Hooks given with `--settings` merge with your own hooks and
    plugins' hooks, they do not replace them.
    - `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure` -> Working

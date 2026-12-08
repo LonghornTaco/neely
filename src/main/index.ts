@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, dialog, Menu, Notification, Tray } from 'electron'
+import { app, shell, BrowserWindow, dialog, Menu, Notification, Tray, session } from 'electron'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { execFileSync } from 'child_process'
 import { randomBytes } from 'crypto'
@@ -26,11 +26,12 @@ import { registerIpc, sendToRenderer } from './ipc'
 import { existsOnPath, isAllowedExternalUrl } from './ipcValidation'
 import { createPtyFactory, killProcessTree } from './pty'
 import { SessionManager } from './sessionManager'
-import { isAllowedTranscriptPath, readLatestContext } from './transcript'
+import { allowedTranscriptFile, readLatestContext } from './transcript'
+import { realPathInside } from './files'
 import { listSubagents, readSubagentTranscript } from './subagents'
 import { readShellOutput, readShells, shellOutputRoots } from './shells'
 import { isDevToolsToggle } from './shortcuts'
-import { settleWithin, SHUTDOWN_TIMEOUT_MS } from './shutdown'
+import { settleWithin, shutdownTimeoutMs } from './shutdown'
 import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
 import { registerToastIdentity } from './toastIdentity'
@@ -45,6 +46,8 @@ let manager: SessionManager | null = null
 let hookServer: { close(): Promise<void> } | null = null
 let tickTimer: ReturnType<typeof setInterval> | null = null
 let shuttingDown = false
+/** Ending the sessions before the app exits: not begun, under way, or finished. */
+let shutdown: 'no' | 'running' | 'done' = 'no'
 /** True while the quit confirmation is on screen, so repeated close clicks do not stack. */
 let quitAsking = false
 /** Notifications on screen, kept so their click handlers stay alive until they are dismissed. */
@@ -327,9 +330,13 @@ async function startBackend(): Promise<void> {
   fs.mkdirSync(dataDir, { recursive: true })
   for (const adapter of adapters) adapter.prepare({ dataDir, port: server.port })
 
-  // Transcripts are only read from the agents' own data folders.
+  // Transcripts are only read from the agents' own data folders: every file is opened by its
+  // real path, so a link inside those folders cannot lead a read out of them.
   const transcriptRoots = adapters.flatMap((a) => a.transcriptRoots(homedir(), process.env))
-  const transcriptAllowed = (p: string): boolean => isAllowedTranscriptPath(p, transcriptRoots)
+  const transcriptFile = (p: string): Promise<string | null> =>
+    allowedTranscriptFile(p, transcriptRoots)
+  const inTranscriptRoots = (file: string): Promise<string | null> =>
+    realPathInside(file, transcriptRoots)
   const notifier = new Notifier({
     now: () => Date.now(),
     settings: () => loadSettings(dataDir),
@@ -356,16 +363,23 @@ async function startBackend(): Promise<void> {
       notifier.remove(id)
       refreshTray()
     },
-    readContext: (p, adapter) =>
-      transcriptAllowed(p) ? readLatestContext(p, adapter.latestContext) : Promise.resolve(null),
-    listSubagents: (p, since) =>
-      transcriptAllowed(p) ? listSubagents(p, since) : Promise.resolve([]),
-    readSubagentTranscript: (p, agentId) =>
-      transcriptAllowed(p) ? readSubagentTranscript(p, agentId) : Promise.resolve([]),
-    readShells: (p, prev, since) =>
-      transcriptAllowed(p)
-        ? readShells(p, prev, since, Date.now())
-        : Promise.reject(new Error('transcript outside the allowed folders')),
+    readContext: async (p, adapter) => {
+      const file = await transcriptFile(p)
+      return file ? readLatestContext(file, adapter.latestContext) : null
+    },
+    listSubagents: async (p, since) => {
+      const file = await transcriptFile(p)
+      return file ? listSubagents(file, since, inTranscriptRoots) : []
+    },
+    readSubagentTranscript: async (p, agentId) => {
+      const file = await transcriptFile(p)
+      return file ? readSubagentTranscript(file, agentId, inTranscriptRoots) : []
+    },
+    readShells: async (p, prev, since) => {
+      const file = await transcriptFile(p)
+      if (!file) throw new Error('transcript outside the allowed folders')
+      return readShells(file, prev, since, Date.now())
+    },
     readShellOutput: (shell) =>
       readShellOutput(shell, shellOutputRoots(tmpdir(), process.platform, userInfo().uid)),
     readGit: readGitInfo,
@@ -379,7 +393,7 @@ async function startBackend(): Promise<void> {
     getWindow: () => mainWindow,
     getUsage: () => accountUsage
   })
-  registerConfirmReplies()
+  registerConfirmReplies(() => mainWindow)
 }
 
 // One copy at a time: with the window hidden in the tray, starting the app again shows it.
@@ -399,6 +413,14 @@ app.whenReady().then(async () => {
     const loginPath = loginShellPath(process.env.SHELL || '/bin/zsh')
     if (loginPath) process.env.PATH = loginPath
   }
+
+  // The page asks for nothing but to write the clipboard (copying a selection): camera,
+  // microphone, location and the rest are refused.
+  const allowed = (permission: string): boolean => permission === 'clipboard-sanitized-write'
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, done) =>
+    done(allowed(permission))
+  )
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed(permission))
 
   try {
     await startBackend()
@@ -437,8 +459,12 @@ app.on('before-quit', (e) => {
     void requestQuit()
     return
   }
-  if (shuttingDown && !manager) return
+  if (shutdown === 'done') return
   e.preventDefault()
+  // Asked to quit again while the sessions are still being ended (closing the window does
+  // that): the quit under way finishes first.
+  if (shutdown === 'running') return
+  shutdown = 'running'
   shuttingDown = true
   if (tickTimer) clearInterval(tickTimer)
   tickTimer = null
@@ -446,7 +472,8 @@ app.on('before-quit', (e) => {
   const server = hookServer
   manager = null
   hookServer = null
-  const shutdown = (async () => {
+  const timeoutMs = shutdownTimeoutMs(m?.list().length ?? 0)
+  const closing = (async () => {
     try {
       await m?.closeAll()
       await server?.close()
@@ -455,8 +482,9 @@ app.on('before-quit', (e) => {
     }
   })()
   // Quit even if a session or the server never finishes closing.
-  void settleWithin(shutdown, SHUTDOWN_TIMEOUT_MS).then((inTime) => {
-    if (!inTime) console.error(`shutdown did not finish within ${SHUTDOWN_TIMEOUT_MS} ms; quitting`)
+  void settleWithin(closing, timeoutMs).then((inTime) => {
+    if (!inTime) console.error(`shutdown did not finish within ${timeoutMs} ms; quitting`)
+    shutdown = 'done'
     app.quit()
   })
 })

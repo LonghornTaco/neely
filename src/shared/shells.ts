@@ -27,10 +27,12 @@ export interface ShellScan {
    * done until it notifies again.
    */
   waiting: Set<string>
+  /** Stop calls (TaskStop) whose result is not in yet: the task each one names, by tool-use id. */
+  stopping: Map<string, string>
 }
 
 export function newShellScan(): ShellScan {
-  return { pending: new Map(), shells: new Map(), waiting: new Set() }
+  return { pending: new Map(), shells: new Map(), waiting: new Set(), stopping: new Map() }
 }
 
 /**
@@ -65,8 +67,9 @@ function tag(text: string, name: string): string {
 /**
  * Reads more transcript lines (oldest first) into `scan`. A background shell shows up three
  * times: the command Claude ran, that command's result carrying a `backgroundTaskId` (it is
- * running), and later a task notification with the same id (or Claude stopping it), at which
- * point it is dropped. A task notification for a subagent says whether it stopped for good or
+ * running), and later a task notification with the same id (or the result of Claude stopping
+ * it), at which point it is dropped. The stop call alone does not drop it: the stop can be
+ * refused or fail, and the shell then runs on. A task notification for a subagent says whether it stopped for good or
  * is waiting on background work of its own (see `ShellScan.waiting`); a waiting one that Claude
  * then stops is done, which the result of the stop call says. Shells started before `since` are
  * ignored: they belonged to an earlier run of the session and died with it. `now` dates lines that carry no timestamp.
@@ -75,7 +78,10 @@ export function scanShellLines(scan: ShellScan, lines: string[], since: number, 
   for (const line of lines) {
     const mayStart = line.includes('"tool_use"')
     const mayRun = line.includes('"backgroundTaskId"')
-    const mayEnd = line.includes('<task-notification>') || line.includes(STOPPED)
+    const mayEnd =
+      line.includes('<task-notification>') ||
+      line.includes(STOPPED) ||
+      (scan.stopping.size > 0 && line.includes('"tool_result"'))
     if (!mayStart && !mayRun && !mayEnd) continue
     let entry: unknown
     try {
@@ -109,8 +115,10 @@ export function scanShellLines(scan: ShellScan, lines: string[], since: number, 
           })
           if (scan.pending.size > PENDING_MAX)
             scan.pending.delete(scan.pending.keys().next().value as string)
-        } else if (STOP_TOOLS.has(str(b.name))) {
-          scan.shells.delete(str(input.task_id) || str(input.shell_id))
+        } else if (STOP_TOOLS.has(str(b.name)) && typeof b.id === 'string') {
+          scan.stopping.set(b.id, str(input.task_id) || str(input.shell_id))
+          if (scan.stopping.size > PENDING_MAX)
+            scan.stopping.delete(scan.stopping.keys().next().value as string)
         }
       }
       continue
@@ -119,10 +127,14 @@ export function scanShellLines(scan: ShellScan, lines: string[], since: number, 
     if (e.type === 'user' && Array.isArray(content)) {
       const result = content.find(
         (b) => (b as { type?: unknown } | null)?.type === 'tool_result'
-      ) as { tool_use_id?: unknown; content?: unknown } | undefined
+      ) as { tool_use_id?: unknown; content?: unknown; is_error?: unknown } | undefined
       const useId = str(result?.tool_use_id)
       const started = scan.pending.get(useId)
       scan.pending.delete(useId)
+      // The result of a stop call: unless it is an error (refused, no such task), the shell is gone.
+      const stopped = scan.stopping.get(useId)
+      scan.stopping.delete(useId)
+      if (stopped !== undefined && result?.is_error !== true) scan.shells.delete(stopped)
       const tool = e.toolUseResult as {
         backgroundTaskId?: unknown
         message?: unknown

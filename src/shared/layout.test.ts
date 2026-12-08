@@ -10,6 +10,15 @@ const split = (left: SessionId | null, right: SessionId | null, active: Side): L
 });
 
 describe('reduceLayout', () => {
+  it('reveal shows a session like a pick does', () => {
+    expect(reduceLayout(g, { type: 'reveal', id: a })).toEqual(full(a));
+    expect(reduceLayout(full(a), { type: 'reveal', id: b })).toEqual(full(b));
+    expect(reduceLayout(split(a, b, 'left'), { type: 'reveal', id: c })).toEqual(split(c, b, 'left'));
+  });
+  it('reveal gives the keyboard to a session that is in the other split pane', () => {
+    expect(reduceLayout(split(a, b, 'left'), { type: 'reveal', id: b })).toEqual(split(a, b, 'right'));
+    expect(reduceLayout(split(a, b, 'right'), { type: 'reveal', id: b })).toEqual(split(a, b, 'right'));
+  });
   it('pick on grid -> full', () => expect(reduceLayout(g, { type: 'pick', id: a })).toEqual(full(a)));
   it('pick on full -> full(other)', () => expect(reduceLayout(full(a), { type: 'pick', id: b })).toEqual(full(b)));
   it('pick fills empty active slot', () =>

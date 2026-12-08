@@ -1,4 +1,12 @@
-import { BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
+import {
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  shell,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent
+} from 'electron'
 import { IPC, type DirEntry, type LaunchResult, type RestoreResult } from '@shared/types'
 import { normalizeSettings } from '@shared/settings'
 import { isAgentKind } from '@shared/agents'
@@ -19,6 +27,7 @@ import { confirmBusy } from './dialogs'
 import {
   isAllowedExternalUrl,
   isDirEntryList,
+  isFromWindow,
   isLaunchMode,
   isSessionIdList,
   isTerminalDim
@@ -43,29 +52,44 @@ export function sendToRenderer(
 }
 
 export function registerIpc({ manager, configDir, getWindow, getUsage }: IpcDeps): void {
-  ipcMain.handle(IPC.listDirs, () => loadDirs(configDir))
+  // Every channel answers the app's own window only (see isFromWindow).
+  const handle = (
+    channel: string,
+    fn: (e: IpcMainInvokeEvent, ...args: unknown[]) => unknown
+  ): void =>
+    ipcMain.handle(channel, (e, ...args: unknown[]) => {
+      if (!isFromWindow(e, getWindow())) throw new Error('Unexpected sender')
+      return fn(e, ...args)
+    })
+  const on = (channel: string, fn: (e: IpcMainEvent, ...args: unknown[]) => void): void => {
+    ipcMain.on(channel, (e, ...args: unknown[]) => {
+      if (isFromWindow(e, getWindow())) fn(e, ...args)
+    })
+  }
 
-  ipcMain.handle(IPC.getUsage, () => getUsage())
+  handle(IPC.listDirs, () => loadDirs(configDir))
 
-  ipcMain.handle(IPC.saveDirs, (_e, dirs: unknown) => {
+  handle(IPC.getUsage, () => getUsage())
+
+  handle(IPC.saveDirs, (_e, dirs: unknown) => {
     if (!isDirEntryList(dirs)) throw new Error('Invalid directory list')
     saveDirs(configDir, dirs)
   })
 
-  ipcMain.handle(IPC.pickFolder, async () => {
+  handle(IPC.pickFolder, async () => {
     const win = getWindow()
     const opts = { properties: ['openDirectory' as const] }
     const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
   })
 
-  ipcMain.handle(IPC.list, () => manager.list())
+  handle(IPC.list, () => manager.list())
 
-  ipcMain.handle(IPC.getSettings, () => loadSettings(configDir))
+  handle(IPC.getSettings, () => loadSettings(configDir))
 
-  ipcMain.handle(IPC.installedAgents, () => installedAgents(process.env.PATH))
+  handle(IPC.installedAgents, () => installedAgents(process.env.PATH))
 
-  ipcMain.handle(IPC.saveSettings, (_e, settings: unknown) => {
+  handle(IPC.saveSettings, (_e, settings: unknown) => {
     const next = normalizeSettings(settings)
     saveSettings(configDir, next)
     return next
@@ -74,7 +98,7 @@ export function registerIpc({ manager, configDir, getWindow, getUsage }: IpcDeps
   // What was open last time, read before anything this run can overwrite it. Restoring happens
   // once per run, when the renderer first asks (it knows the terminal size).
   let pending: ReturnType<typeof loadSavedSessions> | null = loadSavedSessions(configDir)
-  ipcMain.handle(IPC.restore, (_e, cols: unknown, rows: unknown): RestoreResult => {
+  handle(IPC.restore, (_e, cols: unknown, rows: unknown): RestoreResult => {
     const result: RestoreResult = { sessions: [], skipped: [] }
     const saved = pending
     pending = null
@@ -102,7 +126,7 @@ export function registerIpc({ manager, configDir, getWindow, getUsage }: IpcDeps
     return result
   })
 
-  ipcMain.handle(
+  handle(
     IPC.launch,
     (
       _e,
@@ -130,16 +154,16 @@ export function registerIpc({ manager, configDir, getWindow, getUsage }: IpcDeps
     }
   )
 
-  ipcMain.on(IPC.write, (_e, id: unknown, data: unknown) => {
+  on(IPC.write, (_e, id: unknown, data: unknown) => {
     if (isNonEmptyString(id) && typeof data === 'string') manager.write(id, data)
   })
 
-  ipcMain.on(IPC.resize, (_e, id: unknown, cols: unknown, rows: unknown) => {
+  on(IPC.resize, (_e, id: unknown, cols: unknown, rows: unknown) => {
     if (isNonEmptyString(id) && isTerminalDim(cols) && isTerminalDim(rows))
       manager.resize(id, cols, rows)
   })
 
-  ipcMain.handle(IPC.close, async (_e, id: unknown): Promise<boolean> => {
+  handle(IPC.close, async (_e, id: unknown): Promise<boolean> => {
     if (!isNonEmptyString(id)) throw new Error('Invalid session id')
     if (
       manager.isBusy(id) &&
@@ -160,7 +184,7 @@ export function registerIpc({ manager, configDir, getWindow, getUsage }: IpcDeps
   })
 
   // Undo of the last close: the session comes back in its folder, in its conversation if known.
-  ipcMain.handle(
+  handle(
     IPC.reopen,
     async (_e, id: unknown, cols: unknown, rows: unknown): Promise<LaunchResult> => {
       if (!isNonEmptyString(id) || !isTerminalDim(cols) || !isTerminalDim(rows))
@@ -176,21 +200,21 @@ export function registerIpc({ manager, configDir, getWindow, getUsage }: IpcDeps
     }
   )
 
-  ipcMain.on(IPC.focused, (_e, id: unknown) => {
+  on(IPC.focused, (_e, id: unknown) => {
     if (isNonEmptyString(id)) manager.focused(id)
   })
 
-  ipcMain.on(IPC.order, (_e, ids: unknown) => {
+  on(IPC.order, (_e, ids: unknown) => {
     if (isSessionIdList(ids)) manager.reorder(ids)
   })
 
-  ipcMain.handle(IPC.subagentTranscript, (_e, id: unknown, agentId: unknown) =>
+  handle(IPC.subagentTranscript, (_e, id: unknown, agentId: unknown) =>
     isNonEmptyString(id) && isAgentId(agentId) ? manager.subagentTranscript(id, agentId) : []
   )
 
-  ipcMain.handle(IPC.clipboardText, () => clipboard.readText())
+  handle(IPC.clipboardText, () => clipboard.readText())
 
-  ipcMain.on(IPC.openExternal, (_e, url: unknown) => {
+  on(IPC.openExternal, (_e, url: unknown) => {
     if (isAllowedExternalUrl(url)) void shell.openExternal(url)
   })
 }

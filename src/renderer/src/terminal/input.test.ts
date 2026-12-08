@@ -32,6 +32,13 @@ describe('handleTermData', () => {
     handleTermData(off.deps, 'a')
     expect(off.log).toEqual([])
   })
+
+  it("forwards the terminal's own answers from a pane that is not interactive", () => {
+    const off = setup(false)
+    handleTermData(off.deps, '\x1b[12;40R')
+    handleTermData(off.deps, '\x1b[<0;10;5M') // a click on the tile is not an answer
+    expect(off.log).toEqual(['write:\x1b[12;40R'])
+  })
 })
 
 describe('handleTermKey', () => {
