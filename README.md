@@ -10,11 +10,25 @@ side by side.
   your settings files. A session started in Windows Terminal can be resumed in the app with
   `/resume`, and the other way round.
 
+## Install
+
+Windows: download `neely-<version>-setup.exe` from the
+[latest release](https://github.com/LonghornTaco/neely/releases/latest) and run it. It installs
+for the current user, without administrator rights, and adds a Start Menu and a desktop shortcut.
+
+- The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your
+  PC". Choose "More info", then "Run anyway".
+- The app keeps itself up to date (see Updates).
+- To remove it, use "Installed apps" in Windows Settings. Your settings in `%APPDATA%` are kept.
+
+macOS: there is no download yet; build it from source (see Build).
+
 ## Requirements
 
-- Windows 11 with the native Windows Claude Code install (`claude` on `PATH`, not WSL).
+- Windows 11 with the native Windows Claude Code install (`claude` on `PATH`, not WSL), or
+  another supported agent on `PATH` (Codex, Copilot, Cursor, Grok or Hermes).
 - PowerShell 7 (`pwsh`) is used when installed, otherwise Windows PowerShell.
-- Node.js and npm.
+- Node.js and npm, only to run or build it from source.
 
 ### macOS
 
@@ -48,7 +62,7 @@ Electron. It also needs the Visual Studio C++ build tools, which are not require
 ```
 npm run build        # typecheck, then build main, preload and renderer into out/
 npm start            # run the built app (electron-vite preview)
-npm run build:win    # build, then package an installer with electron-builder (untested)
+npm run build:win    # build, then package dist/neely-<version>-setup.exe with electron-builder
 npm run build:mac    # build, then package dist/mac-arm64/neely.app and a .dmg
 ```
 

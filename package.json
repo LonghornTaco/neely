@@ -4,6 +4,12 @@
   "description": "Dashboard for AI coding agent terminal sessions",
   "main": "./out/main/index.js",
   "author": "longhorntaco",
+  "license": "MIT",
+  "homepage": "https://github.com/LonghornTaco/neely",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LonghornTaco/neely.git"
+  },
   "scripts": {
     "icons": "node scripts/make-icons.mjs",
     "format": "prettier --write .",
