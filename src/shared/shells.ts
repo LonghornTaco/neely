@@ -40,6 +40,9 @@ export function newShellScan(): ShellScan {
  */
 const WAITING_NOTE = /background work of its own still running/
 
+/** How the result of a stop call (TaskStop) starts when the task was in fact stopped. */
+const STOPPED = 'Successfully stopped task'
+
 const COMMAND_TOOLS = new Set(['Bash', 'PowerShell'])
 const STOP_TOOLS = new Set(['TaskStop', 'KillShell'])
 /** Commands waiting for their result line; more than this and the oldest are forgotten. */
@@ -64,14 +67,15 @@ function tag(text: string, name: string): string {
  * times: the command Claude ran, that command's result carrying a `backgroundTaskId` (it is
  * running), and later a task notification with the same id (or Claude stopping it), at which
  * point it is dropped. A task notification for a subagent says whether it stopped for good or
- * is waiting on background work of its own (see `ShellScan.waiting`). Shells started before `since` are ignored: they belonged to an earlier run of the session
- * and died with it. `now` dates lines that carry no timestamp.
+ * is waiting on background work of its own (see `ShellScan.waiting`); a waiting one that Claude
+ * then stops is done, which the result of the stop call says. Shells started before `since` are
+ * ignored: they belonged to an earlier run of the session and died with it. `now` dates lines that carry no timestamp.
  */
 export function scanShellLines(scan: ShellScan, lines: string[], since: number, now: number): void {
   for (const line of lines) {
     const mayStart = line.includes('"tool_use"')
     const mayRun = line.includes('"backgroundTaskId"')
-    const mayEnd = line.includes('<task-notification>')
+    const mayEnd = line.includes('<task-notification>') || line.includes(STOPPED)
     if (!mayStart && !mayRun && !mayEnd) continue
     let entry: unknown
     try {
@@ -119,9 +123,18 @@ export function scanShellLines(scan: ShellScan, lines: string[], since: number, 
       const useId = str(result?.tool_use_id)
       const started = scan.pending.get(useId)
       scan.pending.delete(useId)
-      const taskId = str(
-        (e.toolUseResult as { backgroundTaskId?: unknown } | null)?.backgroundTaskId
-      )
+      const tool = e.toolUseResult as {
+        backgroundTaskId?: unknown
+        message?: unknown
+        task_id?: unknown
+      } | null
+      // a failed stop has no such message, and leaves a waiting agent waiting
+      if (str(tool?.message).startsWith(STOPPED)) {
+        scan.shells.delete(str(tool?.task_id))
+        scan.waiting.delete(str(tool?.task_id))
+        continue
+      }
+      const taskId = str(tool?.backgroundTaskId)
       if (!taskId || at < since || scan.shells.has(taskId)) continue
       const said = resultText(result?.content)
       const file = /Output is being written to: (.+?\.output)/.exec(said)?.[1]

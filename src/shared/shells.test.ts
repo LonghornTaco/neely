@@ -89,6 +89,75 @@ describe('agents waiting on their own background work', () => {
   })
 })
 
+/** The result line of a TaskStop call, as Claude Code writes it to the session's transcript. */
+const stopResult = (taskId: string, ok = true, t = 9800): string => {
+  const result = ok
+    ? {
+        message: `Successfully stopped task: ${taskId} (Build it)`,
+        task_id: taskId,
+        task_type: 'local_agent',
+        command: 'Build it'
+      }
+    : `Error: No task found with ID: ${taskId}`
+  return JSON.stringify({
+    type: 'user',
+    timestamp: at(t),
+    toolUseResult: result,
+    message: {
+      role: 'user',
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: 'stop1',
+          content: typeof result === 'string' ? result : JSON.stringify(result),
+          ...(ok ? {} : { is_error: true })
+        }
+      ]
+    }
+  })
+}
+
+describe('a waiting agent that its session stops', () => {
+  it('is no longer waiting once the stop has succeeded', () => {
+    const scan = newShellScan()
+    scanShellLines(scan, [agentNote('a60ff5c5', true)], 0, 0)
+    scanShellLines(scan, [stopResult('a60ff5c5')], 0, 0)
+    expect([...scan.waiting]).toEqual([])
+  })
+
+  it('stays waiting when the stop failed', () => {
+    const scan = newShellScan()
+    scanShellLines(scan, [agentNote('a60ff5c5', true), stopResult('a60ff5c5', false)], 0, 0)
+    expect([...scan.waiting]).toEqual(['a60ff5c5'])
+  })
+
+  it('stays waiting when another task was stopped', () => {
+    const scan = newShellScan()
+    scanShellLines(scan, [agentNote('a60ff5c5', true), stopResult('b2')], 0, 0)
+    expect([...scan.waiting]).toEqual(['a60ff5c5'])
+  })
+
+  it('is waiting again if the waiting notice comes after the stop', () => {
+    const scan = newShellScan()
+    scanShellLines(scan, [stopResult('a60ff5c5', true, 8000), agentNote('a60ff5c5', true)], 0, 0)
+    expect([...scan.waiting]).toEqual(['a60ff5c5'])
+  })
+
+  it('a subagent stopping a task of its own does not count', () => {
+    const scan = newShellScan()
+    const side = JSON.stringify({ ...JSON.parse(stopResult('a60ff5c5')), isSidechain: true })
+    scanShellLines(scan, [agentNote('a60ff5c5', true), side], 0, 0)
+    expect([...scan.waiting]).toEqual(['a60ff5c5'])
+  })
+
+  it('a successful stop also drops a shell with that id', () => {
+    const scan = newShellScan()
+    scanShellLines(scan, [start('u1', CMD), running('u1', 'bwnr1s3gz')], 0, 0)
+    scanShellLines(scan, [stopResult('bwnr1s3gz')], 0, 0)
+    expect(shellKids(scan)).toEqual([])
+  })
+})
+
 describe('scanShellLines', () => {
   it('finds a shell when its command result says it runs in the background', () => {
     const scan = newShellScan()

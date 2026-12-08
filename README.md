@@ -360,13 +360,16 @@ turn, and every 2 s while a subagent is running. One whose `.meta.json` says it 
 no longer listed, with one exception. Claude Code also marks a background subagent finished when
 it stops only to wait on background work of its own (a test run it started, say), and resumes it
 when that work reports. Such a subagent stays listed as working, so the session keeps showing
-Working, until it reports again. The app tells the two apart by the notice Claude Code writes to
-the session's transcript ("stopped with background work of its own still running"); if Claude
-Code rewords that notice, a waiting subagent is treated as finished. A subagent whose own
-background work ends without it reporting again stays listed until the session ends or changes
-conversation. Only subagents started after the app launched
-the session are listed, so resuming an old session does not bring back its earlier ones. The
-files are only read. See `src/shared/subagents.ts` and `src/main/subagents.ts`.
+Working, until it reports again or Claude stops it. The app tells the two apart by the notice
+Claude Code writes to the session's transcript ("stopped with background work of its own still
+running"); if Claude Code rewords that notice, a waiting subagent is treated as finished. A
+waiting subagent that Claude then stops (TaskStop) is finished: the app sees the result of that
+call in the transcript ("Successfully stopped task" with the subagent's id) and drops it from
+the list. A stop that failed changes nothing. A subagent whose own background work ends without
+it reporting again, and which Claude never stops, stays listed until the session ends or changes
+conversation. Only subagents started after the app launched the session are listed, so resuming
+an old session does not bring back its earlier ones. The files are only read. See
+`src/shared/subagents.ts`, `src/shared/shells.ts` and `src/main/subagents.ts`.
 
 ### Background shells
 
