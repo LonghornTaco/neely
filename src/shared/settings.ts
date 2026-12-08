@@ -14,6 +14,8 @@ export interface Settings {
   closeToTray: boolean
   /** Quitting while sessions are open asks first: quitting ends them. */
   warnBeforeClose: boolean
+  /** New versions are downloaded in the background and installed when the app quits. */
+  autoUpdate: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -22,7 +24,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyFinished: true,
   notifySound: true,
   closeToTray: true,
-  warnBeforeClose: true
+  warnBeforeClose: true,
+  autoUpdate: true
 }
 
 /** Settings from untrusted input (the config file, the renderer): unknown or bad fields get defaults. */

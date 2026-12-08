@@ -1,4 +1,4 @@
-/* Values from docs/superpowers/specs/mockups/GridFocus.dc.html. Geometry lives in geometry.ts;
+/* Values from the GridFocus design mockup. Geometry lives in geometry.ts;
    --morph (MORPH_MS, MORPH_EASE from theme.ts) is set on .app by App.tsx. */
 
 :root {

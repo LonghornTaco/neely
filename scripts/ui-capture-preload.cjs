@@ -172,7 +172,8 @@ const am = {
     notifyFinished: true,
     notifySound: true,
     closeToTray: true,
-    warnBeforeClose: true
+    warnBeforeClose: true,
+    autoUpdate: true
   }),
   onReveal: () => () => {},
   saveSettings: async (s) => s,

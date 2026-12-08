@@ -39,3 +39,9 @@ nsis:
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 npmRebuild: false
+# Where installed copies look for new versions (electron-updater): the releases of this
+# repository. Building does not publish; a release is uploaded separately.
+publish:
+  provider: github
+  owner: LonghornTaco
+  repo: neely

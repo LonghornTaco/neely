@@ -1,6 +1,7 @@
 import { app, shell, BrowserWindow, dialog, Menu, Notification, Tray, session } from 'electron'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { execFileSync } from 'child_process'
+import { autoUpdater } from 'electron-updater'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import { join } from 'path'
@@ -36,6 +37,7 @@ import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
 import { forgetToastIdentity, registerToastIdentity } from './toastIdentity'
 import { LEGACY_DATA_DIR, migrateUserData } from './migrate'
+import { startUpdater } from './updater'
 import { hidesOnClose, quitWarning, trayTooltip, type QuitWarning } from './trayState'
 
 const IS_MAC = process.platform === 'darwin'
@@ -443,6 +445,25 @@ app.whenReady().then(async () => {
   createTray()
   // The Dock shows Electron's icon until told otherwise; the window already has its own.
   if (IS_MAC) setAppIcon(iconStatus)
+  // Updates: the installed Windows app only. From source there is nothing to update, and a
+  // macOS app can only update itself once it is signed.
+  if (app.isPackaged && process.platform === 'win32')
+    startUpdater({
+      updater: autoUpdater,
+      enabled: () => settingOn('autoUpdate'),
+      onReady: (version) =>
+        notify(
+          {
+            title: `${APP_NAME} ${version} is ready`,
+            body: 'It will be installed the next time you quit. Your sessions keep running until then.',
+            silent: true
+          },
+          () => void showWindow()
+        ),
+      log: (message) => console.error(message),
+      setTimeout,
+      setInterval
+    })
 })
 
 // The window only closes for real when the app is to quit (otherwise it hides, see 'close'),

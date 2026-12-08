@@ -63,8 +63,7 @@ builds are tested.
 
 Checks: `npm test` (unit tests, vitest), `npm run typecheck`, `npm run lint`.
 
-End-to-end run against real Claude Code (opens the app window, sends a few tiny prompts, see
-`docs/acceptance-2026-12.md`):
+End-to-end run against real Claude Code (opens the app window, sends a few tiny prompts):
 
 ```
 npx electron-vite build
@@ -101,6 +100,19 @@ old uninstaller removes the new shortcuts, which have the same name).
   once the session has reported one). Rewritten whenever a session opens, closes, ends or
   changes conversation, but not while the app is shutting down, so after a quit or a crash it
   holds what was open.
+
+## Updates
+
+The installed Windows app keeps itself up to date ("Install updates automatically" in the
+settings, on by default). It looks at this repository's GitHub releases a moment after it starts
+and every six hours, downloads a newer version in the background, and installs it the next time
+you quit. It never restarts by itself, because a restart ends every open session; a notification
+says when a version is ready. With the setting off it does not look. Not for the macOS app (an
+app can only update itself once it is signed) and not when run from source.
+
+A release that installed copies can find needs three files from `dist/` attached to it:
+`neely-<version>-setup.exe`, its `.blockmap` and `latest.yml`. The release must not be a draft or
+a pre-release, and the repository must be public.
 
 ## Settings and session restore
 

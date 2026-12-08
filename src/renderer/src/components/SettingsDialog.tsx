@@ -33,6 +33,11 @@ const SWITCHES: { key: keyof Settings; name: string; help: string }[] = [
     key: 'notifySound',
     name: 'Notification sound',
     help: 'Notifications play the Windows notification sound.'
+  },
+  {
+    key: 'autoUpdate',
+    name: 'Install updates automatically',
+    help: 'Downloads new versions in the background and installs them the next time you quit. Nothing restarts by itself, so open sessions are never interrupted.'
   }
 ]
 
