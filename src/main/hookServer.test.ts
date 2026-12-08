@@ -41,7 +41,7 @@ function req(
   })
 }
 
-const good = { 'X-AM-Secret': sessionSecret(SECRET, 's1'), 'X-AM-Session': 's1' }
+const good = { 'X-Neely-Secret': sessionSecret(SECRET, 's1'), 'X-Neely-Session': 's1' }
 
 describe('hook server', () => {
   it('accepts a valid Stop event', async () => {
@@ -60,27 +60,27 @@ describe('hook server', () => {
   })
   it('rejects a wrong secret with 403', async () => {
     const { port, onEvent } = await setup()
-    const r = await req(port, 'POST', '/hook/Stop', { ...good, 'X-AM-Secret': 'nope' })
+    const r = await req(port, 'POST', '/hook/Stop', { ...good, 'X-Neely-Secret': 'nope' })
     expect(r.status).toBe(403)
     expect(onEvent).not.toHaveBeenCalled()
   })
   it("rejects the run's own secret, and one session's secret used for another", async () => {
     const { port, onEvent } = await setup()
-    const run = await req(port, 'POST', '/hook/Stop', { ...good, 'X-AM-Secret': SECRET })
+    const run = await req(port, 'POST', '/hook/Stop', { ...good, 'X-Neely-Secret': SECRET })
     expect(run.status).toBe(403)
-    const other = await req(port, 'POST', '/hook/Stop', { ...good, 'X-AM-Session': 's2' })
+    const other = await req(port, 'POST', '/hook/Stop', { ...good, 'X-Neely-Session': 's2' })
     expect(other.status).toBe(403)
     expect(onEvent).not.toHaveBeenCalled()
   })
   it('rejects a missing secret with 403', async () => {
     const { port, onEvent } = await setup()
-    const r = await req(port, 'POST', '/hook/Stop', { 'X-AM-Session': 's1' })
+    const r = await req(port, 'POST', '/hook/Stop', { 'X-Neely-Session': 's1' })
     expect(r.status).toBe(403)
     expect(onEvent).not.toHaveBeenCalled()
   })
   it('rejects a missing session header with 400', async () => {
     const { port, onEvent } = await setup()
-    const r = await req(port, 'POST', '/hook/Stop', { 'X-AM-Secret': SECRET })
+    const r = await req(port, 'POST', '/hook/Stop', { 'X-Neely-Secret': SECRET })
     expect(r.status).toBe(400)
     expect(onEvent).not.toHaveBeenCalled()
   })
@@ -209,7 +209,7 @@ describe('status line relay', () => {
 
   it('needs the secret', async () => {
     const { port, onStatus } = await setupStatus()
-    const bad = { ...good, 'X-AM-Secret': 'no' }
+    const bad = { ...good, 'X-Neely-Secret': 'no' }
     const r = await req(port, 'POST', '/status', bad, Buffer.from('{}'))
     expect(r.status).toBe(403)
     expect(onStatus).not.toHaveBeenCalled()

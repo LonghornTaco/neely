@@ -1,4 +1,4 @@
-appId: com.agentmanager
+appId: com.longhorntaco.neely
 productName: neely
 directories:
   buildResources: build
@@ -32,7 +32,7 @@ mac:
 dmg:
   artifactName: ${productName}-${version}-${arch}.${ext}
 win:
-  executableName: agent-manager
+  executableName: neely
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: neely

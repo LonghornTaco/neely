@@ -1,4 +1,4 @@
-# Agent Manager
+# neely
 
 A small Windows desktop app that runs several Claude Code sessions at once and shows which one
 needs you. Each session is a real terminal (xterm.js on node-pty/ConPTY) hosted in the app,
@@ -80,7 +80,13 @@ by hand only if `e2e/after-exit.json` does not appear.
 
 ## Where the config lives
 
-`%APPDATA%\agent-manager\`:
+`%APPDATA%\neely\`:
+
+Up to version 1.0.4 the app was installed as "agent-manager" and kept this folder as
+`%APPDATA%\agent-manager\`. On its first start under the new name the app copies `config.json`
+and `sessions.json` from there; the old folder is left alone. The new installer does not replace
+the old install: uninstall "agent-manager" first, then install neely (the other way round, the
+old uninstaller removes the new shortcuts, which have the same name).
 
 - `config.json`: the launcher's directory list and the settings
   (`{ "version": 1, "directories": [{ id, name, path }], "settings": { ... } }`).

@@ -54,8 +54,8 @@ describe('buildHookSettings', () => {
     const h = s.SessionStart[0].hooks[0] as unknown as Record<string, unknown>
     expect(h).toMatchObject({ type: 'command', shell: 'powershell', timeout: 5 })
     expect(h.command).toBe(
-      `$input | curl.exe -s -m 3 -o NUL -X POST -H "${SESSION_HEADER}: $env:AGENT_MANAGER_SESSION" ` +
-        `-H "${SECRET_HEADER}: $env:AGENT_MANAGER_SECRET" -H "Content-Type: application/json" ` +
+      `$input | curl.exe -s -m 3 -o NUL -X POST -H "${SESSION_HEADER}: $env:NEELY_SESSION" ` +
+        `-H "${SECRET_HEADER}: $env:NEELY_SECRET" -H "Content-Type: application/json" ` +
         `--data-binary '@-' http://127.0.0.1:5123/hook/SessionStart`
     )
   })
@@ -66,10 +66,10 @@ describe('buildHookSettings', () => {
           for (const h of g.hooks) {
             expect(h.type).toBe('http')
             expect(h.headers).toEqual({
-              [SESSION_HEADER]: '$AGENT_MANAGER_SESSION',
-              [SECRET_HEADER]: '$AGENT_MANAGER_SECRET'
+              [SESSION_HEADER]: '$NEELY_SESSION',
+              [SECRET_HEADER]: '$NEELY_SECRET'
             })
-            expect(h.allowedEnvVars).toEqual(['AGENT_MANAGER_SESSION', 'AGENT_MANAGER_SECRET'])
+            expect(h.allowedEnvVars).toEqual(['NEELY_SESSION', 'NEELY_SECRET'])
             expect(h.timeout).toBe(5)
           }
   })
@@ -117,8 +117,8 @@ describe('createClaudeAdapter', () => {
 describe('status line relay', () => {
   const relay =
     'curl.exe -s -m 2 -X POST' +
-    ' --variable %AGENT_MANAGER_SESSION --expand-header "X-AM-Session: {{AGENT_MANAGER_SESSION}}"' +
-    ' --variable %AGENT_MANAGER_SECRET --expand-header "X-AM-Secret: {{AGENT_MANAGER_SECRET}}"' +
+    ' --variable %NEELY_SESSION --expand-header "X-Neely-Session: {{NEELY_SESSION}}"' +
+    ' --variable %NEELY_SECRET --expand-header "X-Neely-Secret: {{NEELY_SECRET}}"' +
     ' -H "Content-Type: application/json" -T - http://127.0.0.1:77/status'
 
   it('pipes the input through the app into the user command, keeping their options', () => {

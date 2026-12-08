@@ -34,13 +34,13 @@ describe('Claude adapter in a POSIX shell', () => {
       type: 'command',
       timeout: 5,
       command:
-        'curl -s -m 3 -o /dev/null -X POST -H "X-AM-Session: $AGENT_MANAGER_SESSION" -H "X-AM-Secret: $AGENT_MANAGER_SECRET" -H "Content-Type: application/json" --data-binary \'@-\' http://127.0.0.1:4321/hook/SessionStart'
+        'curl -s -m 3 -o /dev/null -X POST -H "X-Neely-Session: $NEELY_SESSION" -H "X-Neely-Secret: $NEELY_SECRET" -H "Content-Type: application/json" --data-binary \'@-\' http://127.0.0.1:4321/hook/SessionStart'
     })
   })
 
   it('lets the shell fill in the status line relay, so any curl will do', () => {
     const relay =
-      'curl -s -m 2 -X POST -H "X-AM-Session: $AGENT_MANAGER_SESSION" -H "X-AM-Secret: $AGENT_MANAGER_SECRET" -H "Content-Type: application/json" -T - http://127.0.0.1:4321/status'
+      'curl -s -m 2 -X POST -H "X-Neely-Session: $NEELY_SESSION" -H "X-Neely-Secret: $NEELY_SECRET" -H "Content-Type: application/json" -T - http://127.0.0.1:4321/status'
     expect(buildStatusLine(4321, null, POSIX)).toEqual({
       type: 'command',
       command: `${relay} -o /dev/null`
@@ -68,7 +68,7 @@ describe('Claude adapter in a POSIX shell', () => {
 describe('Codex adapter in a POSIX shell', () => {
   it('writes the hook commands for sh', () => {
     expect(codexHookOverrides(4321, POSIX)[1]).toBe(
-      "hooks.UserPromptSubmit=[{hooks=[{type='command',command='curl -s -m 2 -o /dev/null -X POST -H X-AM-Session:$AGENT_MANAGER_SESSION -H X-AM-Secret:$AGENT_MANAGER_SECRET -H Content-Type:application/json -T - http://127.0.0.1:4321/hook/UserPromptSubmit',timeout=3}]}]"
+      "hooks.UserPromptSubmit=[{hooks=[{type='command',command='curl -s -m 2 -o /dev/null -X POST -H X-Neely-Session:$NEELY_SESSION -H X-Neely-Secret:$NEELY_SECRET -H Content-Type:application/json -T - http://127.0.0.1:4321/hook/UserPromptSubmit',timeout=3}]}]"
     )
   })
 
@@ -80,7 +80,7 @@ describe('Codex adapter in a POSIX shell', () => {
       command.startsWith("codex --dangerously-bypass-hook-trust -c 'hooks.SessionStart=")
     ).toBe(true)
     expect(command).toContain("type='\\''command'\\''")
-    expect(command).toContain('X-AM-Session:$AGENT_MANAGER_SESSION')
+    expect(command).toContain('X-Neely-Session:$NEELY_SESSION')
     expect(adapter.command('new', 'abc')).toContain("codex resume 'abc' ")
   })
 })

@@ -21,8 +21,8 @@ describe('codexHookOverrides', () => {
   })
 
   it('sends the session id and secret from the environment, and the hook JSON from stdin', () => {
-    expect(overrides[1]).toContain('-H X-AM-Session:$env:AGENT_MANAGER_SESSION')
-    expect(overrides[1]).toContain('-H X-AM-Secret:$env:AGENT_MANAGER_SECRET')
+    expect(overrides[1]).toContain('-H X-Neely-Session:$env:NEELY_SESSION')
+    expect(overrides[1]).toContain('-H X-Neely-Secret:$env:NEELY_SECRET')
     expect(overrides[1]).toContain('-T - http://')
   })
 

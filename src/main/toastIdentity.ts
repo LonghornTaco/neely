@@ -6,13 +6,29 @@ import { encodePng } from './png'
 
 const ICON_SIZE = 64
 
+/** Where Windows keeps the name and icon of an app id, for the current user. */
+function toastKey(appId: string): string {
+  return `HKCU\\Software\\Classes\\AppUserModelId\\${appId}`
+}
+
 /** The `reg.exe` calls that give an app id its name and icon on Windows notifications. */
 export function toastIdentityCommands(appId: string, name: string, iconFile: string): string[][] {
-  const key = `HKCU\\Software\\Classes\\AppUserModelId\\${appId}`
+  const key = toastKey(appId)
   return [
     ['add', key, '/v', 'DisplayName', '/t', 'REG_SZ', '/d', name, '/f'],
     ['add', key, '/v', 'IconUri', '/t', 'REG_SZ', '/d', iconFile, '/f']
   ]
+}
+
+/** Removes what `registerToastIdentity` registered for an app id that is no longer used. */
+export function forgetToastIdentity(appId: string): void {
+  if (process.platform !== 'win32') return
+  execFile(
+    'reg.exe',
+    ['delete', toastKey(appId), '/f'],
+    { windowsHide: true, timeout: 5000 },
+    () => {} // not there: nothing to remove
+  )
 }
 
 /**

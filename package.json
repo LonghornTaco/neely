@@ -1,5 +1,5 @@
 {
-  "name": "agent-manager",
+  "name": "neely",
   "version": "1.0.4",
   "description": "Dashboard for AI coding agent terminal sessions",
   "main": "./out/main/index.js",

@@ -3,10 +3,10 @@ import type { ContextUsage } from '@shared/context'
 import type { LaunchMode } from '@shared/types'
 
 /** Every session gets its id and a secret of its own in these variables; its hooks send them back. */
-export const SESSION_ENV = 'AGENT_MANAGER_SESSION'
-export const SECRET_ENV = 'AGENT_MANAGER_SECRET'
-export const SESSION_HEADER = 'X-AM-Session'
-export const SECRET_HEADER = 'X-AM-Secret'
+export const SESSION_ENV = 'NEELY_SESSION'
+export const SECRET_ENV = 'NEELY_SECRET'
+export const SESSION_HEADER = 'X-Neely-Session'
+export const SECRET_HEADER = 'X-Neely-Secret'
 /** Path on the hook server that takes a session's status line input and replies with it. */
 export const STATUS_ROUTE = 'status'
 

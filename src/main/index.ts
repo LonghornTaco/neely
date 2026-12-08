@@ -5,7 +5,7 @@ import { randomBytes } from 'crypto'
 import fs from 'fs'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
-import { APP_NAME } from '@shared/appName'
+import { APP_ID, APP_NAME, LEGACY_APP_ID } from '@shared/appName'
 import { IPC } from '@shared/types'
 import { overallStatus } from '@shared/statusColors'
 import type { Settings } from '@shared/settings'
@@ -34,11 +34,10 @@ import { isDevToolsToggle } from './shortcuts'
 import { settleWithin, shutdownTimeoutMs } from './shutdown'
 import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
-import { registerToastIdentity } from './toastIdentity'
+import { forgetToastIdentity, registerToastIdentity } from './toastIdentity'
+import { LEGACY_DATA_DIR, migrateUserData } from './migrate'
 import { hidesOnClose, quitWarning, trayTooltip, type QuitWarning } from './trayState'
 
-/** Windows app id: notifications and taskbar grouping go by it. */
-const APP_ID = 'com.agentmanager'
 const IS_MAC = process.platform === 'darwin'
 
 let mainWindow: BrowserWindow | null = null
@@ -405,6 +404,9 @@ app.whenReady().then(async () => {
   // Not electronApp.setAppUserModelId: from source it uses the path of electron.exe as the id,
   // and notifications are then titled "Electron".
   app.setAppUserModelId(APP_ID)
+  // The app had another name once: bring the settings along and drop what was registered for it.
+  migrateUserData(join(app.getPath('appData'), LEGACY_DATA_DIR), app.getPath('userData'))
+  forgetToastIdentity(LEGACY_APP_ID)
   registerToastIdentity(APP_ID, APP_NAME, app.getPath('userData'))
   // The default menu binds Ctrl+R (reload), Ctrl+W (close) and zoom keys; the terminal needs them.
   Menu.setApplicationMenu(IS_MAC ? macMenu() : null)
