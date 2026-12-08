@@ -46,6 +46,11 @@ to build it. What is different there:
   and on the menu bar icon.
 - Closing the window quits, unless "Keep running in the tray" hides it; the menu bar icon or
   the Dock icon brings it back.
+- macOS may show "Data Access Blocked: neely tried to access your data from other apps". That
+  is the agent, not neely: Claude Code reads files that belong to other apps, and macOS holds
+  the app that started it responsible. Sessions work without that access. To allow it, turn
+  neely on under System Settings, Privacy & Security, App Data (or Files & Folders), as you
+  would have for Terminal.
 
 ## Run in development
 
@@ -485,4 +490,4 @@ comes back as a new session. See `reopen` in `src/main/sessionManager.ts`.
 - Quitting the app ends every session (history stays on disk; reopen from the launcher and use
   `/resume`). They are reopened on the next start only if "Reopen sessions on start" is on.
 - Only full and left/right split layouts exist.
-- Windows, and macOS from source (experimental). No Linux build has been tried.
+- Windows, and macOS on Apple Silicon. No Intel Mac or Linux build has been tried.
