@@ -1447,6 +1447,62 @@ button:focus-visible {
   color: var(--text-dim);
 }
 
+/* The child's model and how full its context is: one line of text that gives way first, with an
+   ellipsis, when the header is narrow. */
+.kid-reader-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.kid-reader-model .ctx {
+  display: inline;
+  margin-left: 0;
+  font-size: 12px;
+}
+
+.kid-reader-model-name + .ctx {
+  margin-left: 8px;
+}
+
+.kid-reader-model .ctx-bar {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+/* With the model shown, the name keeps its width: shrinking both would cut a sliver off the name. */
+.kid-reader-title:has(.kid-reader-model) .kid-reader-name {
+  flex-shrink: 0;
+  max-width: 40%;
+}
+
+.kid-reader-head {
+  container-type: inline-size;
+}
+
+@container (max-width: 520px) {
+  .kid-reader-model .ctx-bar {
+    display: none;
+  }
+}
+
+/* Too narrow for the model as well: the header is as it was without it. */
+@container (max-width: 320px) {
+  .kid-reader-model {
+    display: none;
+  }
+
+  .kid-reader-title:has(.kid-reader-model) .kid-reader-name {
+    flex-shrink: 1;
+    max-width: none;
+  }
+}
+
 .kid-reader-close {
   flex: none;
   width: 40px;

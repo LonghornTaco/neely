@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { modelLabel } from '@shared/context'
 import { formatAge } from '@shared/status'
 import {
   kidNoun,
@@ -13,6 +14,7 @@ import type { Rect } from '../geometry'
 import { STATUS } from '../theme'
 import { useStore } from '../store'
 import { Age } from './Tile'
+import { ContextMeter } from './ContextMeter'
 import { boxStyle, keepFocus, KID_DRAG_TYPE } from './stageBox'
 import { XIcon } from './XIcon'
 
@@ -215,6 +217,8 @@ export function SubagentReader({
   const pickChild = useStore((s) => s.pickChild)
   const view = useTranscript(parent.id, kid)
   const entries = view?.entries ?? null
+  const context = view?.context ?? undefined
+  const model = modelLabel(context?.model || kid.model || '')
   const look = lookOf(kid)
   const bodyRef = useRef<HTMLDivElement>(null)
   /** Follow new entries unless the user has scrolled up to read. */
@@ -253,6 +257,12 @@ export function SubagentReader({
             </svg>
             Read-only
           </span>
+          {(model || context) && (
+            <span className="kid-reader-model">
+              {model && <span className="kid-reader-model-name">{model}</span>}
+              <ContextMeter usage={context} />
+            </span>
+          )}
           {bare && <span className="kid-reader-state">{look.label}</span>}
         </span>
         {(!bare || onClose) && (

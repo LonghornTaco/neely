@@ -132,10 +132,11 @@ const NO_VIEW: SubagentView = { entries: [], context: null }
 
 /**
  * Reads of the same transcript, over and over, without re-reading it: the cache keeps the entries,
- * the latest context usage and the unfinished last line per file, and each read takes only the bytes added since the last
- * one. A file that got smaller, or grew by more than is read at once, is read again from its
- * tail. Errors give an empty list and drop the cache of that file. Only the files read last are
- * remembered. Tests may lower both limits.
+ * the latest context usage and the unfinished last line per file, and each read takes only the
+ * bytes added since the last one. A file that got smaller, or grew by more than is read at once,
+ * is read again from its tail, which forgets the context usage until the next reply. Errors give
+ * an empty view and drop the cache of that file. Only the files read last are remembered. Tests
+ * may lower both limits.
  */
 export function createTranscriptReader(
   check: FileCheck = asGiven,
