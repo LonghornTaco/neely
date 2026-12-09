@@ -5,10 +5,24 @@ needs you. Each session is a real terminal (xterm.js on node-pty/ConPTY) hosted 
 drawn as a live, status-colored tile. Click a tile to focus it full size, or dock two sessions
 side by side.
 
+![The grid view: eight agent sessions as live tiles, each ringed in its status color](docs/screenshots/grid.png)
+
 - Needs input: amber. Working: blue. Finished: green. Idle: gray (ring only).
 - Sessions use your normal Claude Code setup and history: no `CLAUDE_CONFIG_DIR`, no edits to
   your settings files. A session started in Windows Terminal can be resumed in the app with
   `/resume`, and the other way round.
+
+The launcher lists your project folders, with "Continue last" and "Resume" for each:
+
+![The launcher: a list of project folders, with Continue last and Resume for each, and a dropdown for the agent](docs/screenshots/launcher.png)
+
+A focused session at full size, with the other sessions in the strip along the bottom:
+
+![A focused session at full size, with the other sessions in a strip along the bottom](docs/screenshots/focus.png)
+
+Split view, two sessions side by side:
+
+![Split view: one session working on the left, another waiting on a yes/no on the right](docs/screenshots/split.png)
 
 ## Install
 
@@ -134,7 +148,7 @@ End-to-end run against real Claude Code (opens the app window, sends a few tiny 
 npx electron-vite build
 npx electron scripts/e2e.mjs                 # all steps; --no-prompts skips anything that costs a prompt
 npx electron scripts/e2e.mjs --smoke         # no session, no prompt: preload API, keys reach the page, quit
-node scripts/e2e.mjs --after-exit .superpowers/sdd/2026-12-01-agent-manager-v1/e2e/exit-state.json
+node scripts/e2e.mjs --after-exit .superpowers/e2e/exit-state.json
 ```
 
 The run uses a temp app-data folder and two temp project folders, never your real ones. After
@@ -145,12 +159,6 @@ by hand only if `e2e/after-exit.json` does not appear.
 ## Where the config lives
 
 `%APPDATA%\neely\`:
-
-Up to version 1.0.4 the app was installed as "agent-manager" and kept this folder as
-`%APPDATA%\agent-manager\`. On its first start under the new name the app copies `config.json`
-and `sessions.json` from there; the old folder is left alone. The new installer does not replace
-the old install: uninstall "agent-manager" first, then install neely (the other way round, the
-old uninstaller removes the new shortcuts, which have the same name).
 
 - `config.json`: the launcher's directory list and the settings
   (`{ "version": 1, "directories": [{ id, name, path }], "settings": { ... } }`).
@@ -167,6 +175,8 @@ old uninstaller removes the new shortcuts, which have the same name).
   holds what was open.
 
 ## Updates
+
+![The Updates tab in Settings, with a new version downloaded and a Restart to Update button](docs/screenshots/settings-updates.png)
 
 The installed app keeps itself up to date ("Install updates automatically" in the
 settings, on by default). It looks at this repository's GitHub releases a moment after it starts
@@ -455,6 +465,12 @@ git command needs. See `src/shared/git.ts` and `src/main/git.ts`.
 When a session starts subagents, they show as read-only children of its tile for as long as they
 run. A subagent only takes instructions from its parent, so there is nowhere to type. When a
 subagent finishes its tile goes away, and its transcript view closes with it.
+
+![A focused session on the left with four subagents docked beside it in quadrants, each showing its own transcript and model](docs/screenshots/subagents.png)
+
+The Layout menu arranges the docked subagent panes:
+
+![The Layout menu, offering Single, Top / bottom, Wide top, and Quadrants](docs/screenshots/layout-menu.png)
 
 - Grid: the tile looks like a stack and gets a count button. The button opens a panel under that
   row with a small tile per subagent; clicking one shows its transcript in the panel.

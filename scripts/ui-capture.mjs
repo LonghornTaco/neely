@@ -1,13 +1,13 @@
 // Captures the built renderer with a fake window.am, for checking the UI without a human.
 // Usage: npx electron-vite build && npx electron scripts/ui-capture.mjs
-// Writes PNGs and a DOM probe (probe.json) to .superpowers/sdd/2026-12-01-agent-manager-v1/captures/.
+// Writes PNGs and a DOM probe (probe.json) to .superpowers/captures/.
 import { app, BrowserWindow } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const outDir = path.join(root, '.superpowers/sdd/2026-12-01-agent-manager-v1/captures')
+const outDir = path.join(root, '.superpowers/captures')
 const MORPH_WAIT = 1000
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

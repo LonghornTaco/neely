@@ -7,7 +7,7 @@
 // - Pty output and pty input are teed in the main process (webContents.send / ipcMain listeners) and
 //   mirrored into a hidden headless xterm so screen text can be read; status comes from the same
 //   'session:updated' events the renderer gets, plus the visible DOM labels.
-// - Writes PNGs and results.json to .superpowers/sdd/2026-12-01-agent-manager-v1/e2e/ (git-ignored).
+// - Writes PNGs and results.json to .superpowers/e2e/ (git-ignored).
 // - Claude prompts are counted across runs in e2e/prompt-count.json and capped at MAX_PROMPTS.
 // - Files under ~/.claude are only hashed (read), never written.
 // - After the app quits, a detached checker (this file, run as node) verifies that no process the
@@ -22,7 +22,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const outDir = path.join(root, '.superpowers/sdd/2026-12-01-agent-manager-v1/e2e')
+const outDir = path.join(root, '.superpowers/e2e')
 const MAX_PROMPTS = 10 // 8 used by the v1 acceptance runs, 2 allowed for the final fix wave
 const claudeDir = path.join(os.homedir(), '.claude')
 const SETTINGS_FILES = ['settings.json', 'settings.local.json'].map((f) => path.join(claudeDir, f))
