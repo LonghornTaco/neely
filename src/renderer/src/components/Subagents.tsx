@@ -83,6 +83,7 @@ function SubagentTile({
       aria-label={ariaLabel}
       title={kid.description}
       draggable={waiting || undefined}
+      onMouseDown={dock ? keepFocus : undefined}
       onDragStart={
         waiting
           ? (e) => {

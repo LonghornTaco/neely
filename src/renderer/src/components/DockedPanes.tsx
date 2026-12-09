@@ -128,14 +128,25 @@ function DockBar({
 
   // A press anywhere outside the bar (which holds the buttons and the menu) closes the menu. The
   // check runs on the press itself, before any re-render, so the press that opens the menu never
-  // closes it.
+  // closes it. Escape closes it too, wherever the keyboard is: after a click it is still in the
+  // parent's terminal, which must not get that Escape (it would interrupt the agent).
   useEffect(() => {
     if (!open) return
     const onDown = (e: PointerEvent): void => {
       if (!barRef.current?.contains(e.target as Node)) setOpen(false)
     }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
+    }
     document.addEventListener('pointerdown', onDown, true)
-    return () => document.removeEventListener('pointerdown', onDown, true)
+    document.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true)
+      document.removeEventListener('keydown', onKey, true)
+    }
   }, [open])
 
   const choose = (l: PaneLayout): void => {
@@ -149,14 +160,7 @@ function DockBar({
   const layout = dock.layout ?? 'single'
 
   return (
-    <div
-      ref={barRef}
-      className="dock-bar"
-      style={boxStyle(rect, offsetY)}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && open) setOpen(false)
-      }}
-    >
+    <div ref={barRef} className="dock-bar" style={boxStyle(rect, offsetY)}>
       <span className="dock-title">Subagents</span>
       <span className="dock-count">
         {shown} shown{waiting > 0 ? ` · ${waiting} waiting` : ''} · {PANE_LAYOUTS[layout].label}
