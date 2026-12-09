@@ -5,6 +5,7 @@ import {
   fitsLayout,
   offerChoices,
   reduceDock,
+  shownKids,
   waitingIds,
   type Dock
 } from './dock'
@@ -138,6 +139,25 @@ describe('dock reducer', () => {
     expect(fitsLayout(5, 'wideTop')).toBe('quad')
     expect(offerChoices(synced(3), 'quad')).toEqual(['quad', 'wideTop'])
     expect(offerChoices(synced(5), 'quad')).toEqual(['quad'])
+  })
+
+  it('drops a finished child that choose pushes out of the panes', () => {
+    const k4 = { ...kid('k4', 4, 'finished'), endedAt: 50 }
+    const base = dockWith('quad', ['k1', 'k2', 'k3', 'k4'], 3, { held: { k4 } })
+    const d = reduceDock(base, { type: 'choose', layout: 'wideTop' })
+    expect(shownKids(d).map((k) => k.id)).not.toContain('k4')
+    expect(d.held.k4).toBeUndefined()
+    expect(waitingIds(d)).not.toContain('k4')
+  })
+
+  it('drops a finished child that place replaces', () => {
+    const k1 = { ...kid('k1', 1, 'finished'), endedAt: 50 }
+    const base = dockWith('quad', ['k1', 'k2', 'k3', 'k4'], 5, { held: { k1 } })
+    base.kids = base.kids.filter((k) => k.id !== 'k1')
+    const d = reduceDock(base, { type: 'place', id: 'k5', slot: 0 })
+    expect(d.slots[0]).toBe('k5')
+    expect(d.held.k1).toBeUndefined()
+    expect(shownKids(d).map((k) => k.id)).not.toContain('k1')
   })
 
   it('returns the same object when nothing changes', () => {

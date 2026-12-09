@@ -120,11 +120,20 @@ function settle(d: Dock): Dock {
   return next
 }
 
+/** A finished child that holds no slot leaves the dock entirely. */
+function dropUnslotted(d: Dock): Dock {
+  const held: Record<string, SubagentInfo> = {}
+  for (const [id, info] of Object.entries(d.held)) {
+    if (d.slots.includes(id)) held[id] = info
+  }
+  return { ...d, held }
+}
+
 function choose(d: Dock, layout: PaneLayout): Dock {
   const count = PANE_LAYOUTS[layout].slots
   const ordered = [...d.slots.filter((s): s is string => s !== null), ...waitingIds(d)]
   const slots: (string | null)[] = Array.from({ length: count }, (_, i) => ordered[i] ?? null)
-  return { ...d, layout, slots, offer: false, lastSlot: d.lastSlot < count ? d.lastSlot : 0 }
+  return dropUnslotted({ ...d, layout, slots, offer: false, lastSlot: d.lastSlot < count ? d.lastSlot : 0 })
 }
 
 function place(d: Dock, id: string, slot?: number): Dock {
@@ -139,7 +148,7 @@ function place(d: Dock, id: string, slot?: number): Dock {
   if (target < 0 || target >= d.slots.length) return d
   const slots = [...d.slots]
   slots[target] = id
-  return { ...d, slots }
+  return dropUnslotted({ ...d, slots })
 }
 
 function close(d: Dock, id: string): Dock {
