@@ -7,3 +7,5 @@ out
 
 .superpowers/
 *.tsbuildinfo
+backlog.md
+backlog-archive.md
