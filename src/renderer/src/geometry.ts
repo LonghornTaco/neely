@@ -1,4 +1,5 @@
 import { paneIds, type Layout } from '@shared/layout'
+import { PANE_LAYOUTS, type PaneLayout } from '@shared/dock'
 import type { SessionId, Side } from '@shared/types'
 
 export interface Rect {
@@ -29,6 +30,8 @@ export interface KidsView {
   open: SessionId | null
   /** A subagent of `open` is selected, so its transcript is shown. */
   reading: boolean
+  /** The dock layout of the focused session's subagent panes, or null when it has none. */
+  docked?: PaneLayout | null
 }
 export interface Placements {
   byId: Record<SessionId, Placement>
@@ -45,6 +48,8 @@ export interface Placements {
   childColumn: Rect | null
   /** Full focus: the read-only transcript docked beside the pane. */
   reader: Rect | null
+  /** Full focus: the docked subagent panes between the parent pane and the child column. */
+  dock: { bar: Rect; panes: Rect[]; note: Rect } | null
   /**
    * Split: for each pane whose session has subagents, the row of child tiles above its footer,
    * and (while one of them is being read) the transcript, which covers that pane's terminal.
@@ -92,6 +97,9 @@ export const CHILD_TILE_W = 132
 const CHILD_COL_W = CHILD_TILE_W + 4
 const CHILD_COL_GAP = 10
 const READER_GAP = 16
+const DOCK_BAR_H = 32
+const DOCK_NOTE_H = 24
+const DOCK_GAP = 8
 /** Split: a row of compact child tiles (48 high with a 2 px margin for the ring) and 6 around. */
 const CHILD_ROW_H = 64
 
@@ -145,6 +153,55 @@ export function paneInnerSize(
     role: 'pane',
     footer: mode === 'full' ? FOOTER.full : FOOTER.split
   })
+}
+
+/** Splits `size` into two parts around the dock gap; the second gets the odd pixel. */
+function halves(size: number): [number, number] {
+  const first = Math.max(1, Math.floor((size - DOCK_GAP) / 2))
+  return [first, Math.max(1, size - DOCK_GAP - first)]
+}
+
+/** The rect of each slot (a, b, c, d in order) of a dock layout inside `box`. */
+export function slotRects(layout: PaneLayout, box: Rect): Rect[] {
+  const areas = PANE_LAYOUTS[layout].areas.map((row) => row.split(' '))
+  const [w0, w1] = halves(box.w)
+  const [h0, h1] = halves(box.h)
+  const xs =
+    areas[0].length === 1
+      ? [{ x: box.x, w: box.w }]
+      : [
+          { x: box.x, w: w0 },
+          { x: box.x + w0 + DOCK_GAP, w: w1 }
+        ]
+  const ys =
+    areas.length === 1
+      ? [{ y: box.y, h: box.h }]
+      : [
+          { y: box.y, h: h0 },
+          { y: box.y + h0 + DOCK_GAP, h: h1 }
+        ]
+  const rects: Rect[] = []
+  for (let slot = 0; slot < PANE_LAYOUTS[layout].slots; slot++) {
+    const letter = String.fromCharCode(97 + slot)
+    const rows: number[] = []
+    const cols: number[] = []
+    areas.forEach((row, r) =>
+      row.forEach((cell, c) => {
+        if (cell !== letter) return
+        rows.push(r)
+        cols.push(c)
+      })
+    )
+    const [r0, r1] = [Math.min(...rows), Math.max(...rows)]
+    const [c0, c1] = [Math.min(...cols), Math.max(...cols)]
+    rects.push({
+      x: xs[c0].x,
+      y: ys[r0].y,
+      w: xs[c1].x + xs[c1].w - xs[c0].x,
+      h: ys[r1].y + ys[r1].h - ys[r0].y
+    })
+  }
+  return rects
 }
 
 function gridPlacements(
@@ -202,6 +259,7 @@ export function computePlacements(
       emptySlot: null,
       childColumn: null,
       reader: null,
+      dock: null,
       childRows: []
     }
 
@@ -210,16 +268,30 @@ export function computePlacements(
   let emptySlot: { side: Side; rect: Rect } | null = null
   let childColumn: Rect | null = null
   let reader: Rect | null = null
+  let dock: Placements['dock'] = null
   const childRows: Placements['childRows'] = []
 
   if (layout.mode === 'full') {
     if (known.has(layout.id)) {
       const rect = paneRect('full', 'left', area)
-      if (kids?.withKids.has(layout.id)) {
+      const docked = kids?.docked ?? null
+      if (kids && (kids.withKids.has(layout.id) || docked)) {
         // The pane gives up a column for the child tiles, and half of the rest to the reader.
         childColumn = { ...rect, x: rect.x + rect.w - CHILD_COL_W, w: CHILD_COL_W }
         rect.w = Math.max(1, rect.w - CHILD_COL_W - CHILD_COL_GAP)
-        if (kids.open === layout.id && kids.reading) {
+        if (docked) {
+          // The pane and the dock share what the column leaves, side by side.
+          const w = Math.max(1, Math.floor((rect.w - READER_GAP) / 2))
+          const x = rect.x + w + READER_GAP
+          const noteY = rect.y + rect.h - DOCK_NOTE_H
+          const top = rect.y + DOCK_BAR_H + DOCK_GAP
+          dock = {
+            bar: { x, y: rect.y, w, h: DOCK_BAR_H },
+            panes: slotRects(docked, { x, y: top, w, h: Math.max(1, noteY - DOCK_GAP - top) }),
+            note: { x, y: noteY, w, h: DOCK_NOTE_H }
+          }
+          rect.w = w
+        } else if (kids.open === layout.id && kids.reading) {
           const w = Math.max(1, Math.floor((rect.w - READER_GAP) / 2))
           reader = { ...rect, x: rect.x + w + READER_GAP, w }
           rect.w = w
@@ -283,6 +355,7 @@ export function computePlacements(
     familyPanel: null,
     childColumn,
     reader,
+    dock,
     childRows
   }
 }

@@ -7,6 +7,7 @@ import {
   nearestSlot,
   paneRect,
   paneInnerSize,
+  slotRects,
   titleBarInsets
 } from './geometry'
 
@@ -280,9 +281,9 @@ describe('subagents', () => {
       const p = computePlacements(layout, order8, area, kids(null))
       expect(p.byId[b]).toEqual(plain.byId[b])
       expect(plain.childRows).toEqual([])
-      expect(computePlacements({ mode: 'full', id: a }, order8, area, kids(null)).childRows).toEqual(
-        []
-      )
+      expect(
+        computePlacements({ mode: 'full', id: a }, order8, area, kids(null)).childRows
+      ).toEqual([])
     })
 
     it('an open transcript covers the terminal of its own pane, down to the row', () => {
@@ -316,5 +317,60 @@ describe('nearestSlot', () => {
   })
   it('is null without slots', () => {
     expect(nearestSlot({ x: 0, y: 0 }, [])).toBeNull()
+  })
+})
+
+describe('dock', () => {
+  const big = { w: 1600, h: 1000 }
+  const withDock = (
+    docked: 'quad' | null
+  ): NonNullable<Parameters<typeof computePlacements>[3]> => ({
+    withKids: new Set([a]),
+    open: null,
+    reading: false,
+    docked
+  })
+
+  it('full: a quad dock sits between the parent pane and the child column', () => {
+    const p = computePlacements({ mode: 'full', id: a }, order8, big, withDock('quad'))
+    expect(p.byId[a].rect).toEqual({ x: 24, y: 58, w: 695, h: 802 })
+    expect(p.childColumn).toEqual({ x: 1440, y: 58, w: 136, h: 802 })
+    expect(p.reader).toBeNull()
+    expect(p.dock!.bar).toEqual({ x: 735, y: 58, w: 695, h: 32 })
+    expect(p.dock!.note).toEqual({ x: 735, y: 836, w: 695, h: 24 })
+    expect(p.dock!.panes).toEqual([
+      { x: 735, y: 98, w: 343, h: 361 },
+      { x: 735, y: 467, w: 343, h: 361 },
+      { x: 1086, y: 467, w: 344, h: 361 },
+      { x: 1086, y: 98, w: 344, h: 361 }
+    ])
+  })
+
+  it('full: a dock replaces the reader even while a transcript is open', () => {
+    const k = { ...withDock('quad'), open: a, reading: true }
+    expect(computePlacements({ mode: 'full', id: a }, order8, big, k).reader).toBeNull()
+  })
+
+  it('docked null keeps today placements; grid and split have no dock', () => {
+    const plain = computePlacements({ mode: 'full', id: a }, order8, big, withDock(null))
+    expect(plain.dock).toBeNull()
+    expect(plain.byId[a].rect.w).toBe(1552 - 136 - 10)
+    const split = { mode: 'split', left: a, right: b, active: 'left' } as const
+    expect(computePlacements(split, order8, big, withDock('quad')).dock).toBeNull()
+    expect(computePlacements({ mode: 'grid' }, order8, big, withDock('quad')).dock).toBeNull()
+  })
+
+  it('slotRects: wideTop spans the top row, stack and single fill the box', () => {
+    const box = { x: 0, y: 0, w: 100, h: 100 }
+    expect(slotRects('wideTop', box)).toEqual([
+      { x: 0, y: 0, w: 100, h: 46 },
+      { x: 0, y: 54, w: 46, h: 46 },
+      { x: 54, y: 54, w: 46, h: 46 }
+    ])
+    expect(slotRects('stack', box)).toEqual([
+      { x: 0, y: 0, w: 100, h: 46 },
+      { x: 0, y: 54, w: 100, h: 46 }
+    ])
+    expect(slotRects('single', box)).toEqual([box])
   })
 })
