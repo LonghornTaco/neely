@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  createEntryParser,
   ENTRY_MAX,
   isAgentId,
   parseSubagentEntries,
@@ -25,6 +26,20 @@ describe('subagentDirFor', () => {
   it('is the subagents folder named after the transcript', () => {
     expect(subagentDirFor('C:\\p\\abc.jsonl', '\\')).toBe('C:\\p\\abc\\subagents')
     expect(subagentDirFor('C:\\p\\abc.txt', '\\')).toBeNull()
+  })
+})
+
+describe('createEntryParser', () => {
+  it('pairs a command with its output across pushes', () => {
+    const parser = createEntryParser()
+    expect(
+      parser.push([
+        line('assistant', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }])
+      ])
+    ).toEqual([{ kind: 'bash', text: 'ls' }])
+    expect(
+      parser.push([line('user', [{ type: 'tool_result', tool_use_id: 't1', content: 'a\nb' }])])
+    ).toEqual([{ kind: 'out', text: 'a\nb' }])
   })
 })
 

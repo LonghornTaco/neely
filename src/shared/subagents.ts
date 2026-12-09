@@ -97,51 +97,63 @@ function outputPreview(text: string): string {
 }
 
 /**
- * Turns a subagent's transcript lines (oldest first) into the entries of the read-only view:
+ * Turns a subagent transcript's lines (oldest first) into the entries of the read-only view:
  * the task it was given, what it said, the tools it ran and the start of each command's output.
  * Thinking, bookkeeping lines and lines that are not valid JSON are skipped.
+ *
+ * The parser can be fed a file in pieces: each `push` returns only the entries its lines add, and
+ * it remembers which tool calls were commands so a result arriving in a later push still pairs up.
  */
-export function parseSubagentEntries(lines: string[]): TranscriptEntry[] {
-  const out: TranscriptEntry[] = []
+export function createEntryParser(): { push(lines: string[]): TranscriptEntry[] } {
   const commandIds = new Set<string>()
-  for (const line of lines) {
-    if (!line.includes('"message"')) continue
-    let entry: unknown
-    try {
-      entry = JSON.parse(line)
-    } catch {
-      continue
-    }
-    if (typeof entry !== 'object' || entry === null) continue
-    const e = entry as { type?: unknown; message?: { content?: unknown } }
-    if (e.type !== 'user' && e.type !== 'assistant') continue
-    const content = e.message?.content
-    if (typeof content === 'string') {
-      if (content.trim())
-        out.push({ kind: e.type === 'user' ? 'task' : 'note', text: clip(content) })
-      continue
-    }
-    if (!Array.isArray(content)) continue
-    for (const block of content) {
-      if (typeof block !== 'object' || block === null) continue
-      const b = block as Record<string, unknown>
-      if (b.type === 'text' && str(b.text).trim()) {
-        out.push({ kind: e.type === 'user' ? 'task' : 'note', text: clip(str(b.text)) })
-      } else if (b.type === 'tool_use' && e.type === 'assistant') {
-        const input =
-          typeof b.input === 'object' && b.input !== null
-            ? (b.input as Record<string, unknown>)
-            : {}
-        const item = toolEntry(str(b.name), input)
-        if (item.kind === 'bash' && typeof b.id === 'string') commandIds.add(b.id)
-        out.push(item)
-      } else if (b.type === 'tool_result' && commandIds.has(str(b.tool_use_id))) {
-        const text = outputPreview(resultText(b.content))
-        if (text) out.push({ kind: 'out', text })
+  return {
+    push(lines) {
+      const out: TranscriptEntry[] = []
+      for (const line of lines) {
+        if (!line.includes('"message"')) continue
+        let entry: unknown
+        try {
+          entry = JSON.parse(line)
+        } catch {
+          continue
+        }
+        if (typeof entry !== 'object' || entry === null) continue
+        const e = entry as { type?: unknown; message?: { content?: unknown } }
+        if (e.type !== 'user' && e.type !== 'assistant') continue
+        const content = e.message?.content
+        if (typeof content === 'string') {
+          if (content.trim())
+            out.push({ kind: e.type === 'user' ? 'task' : 'note', text: clip(content) })
+          continue
+        }
+        if (!Array.isArray(content)) continue
+        for (const block of content) {
+          if (typeof block !== 'object' || block === null) continue
+          const b = block as Record<string, unknown>
+          if (b.type === 'text' && str(b.text).trim()) {
+            out.push({ kind: e.type === 'user' ? 'task' : 'note', text: clip(str(b.text)) })
+          } else if (b.type === 'tool_use' && e.type === 'assistant') {
+            const input =
+              typeof b.input === 'object' && b.input !== null
+                ? (b.input as Record<string, unknown>)
+                : {}
+            const item = toolEntry(str(b.name), input)
+            if (item.kind === 'bash' && typeof b.id === 'string') commandIds.add(b.id)
+            out.push(item)
+          } else if (b.type === 'tool_result' && commandIds.has(str(b.tool_use_id))) {
+            const text = outputPreview(resultText(b.content))
+            if (text) out.push({ kind: 'out', text })
+          }
+        }
       }
+      return out
     }
   }
-  return out.slice(-ENTRY_MAX)
+}
+
+/** All the entries of a whole transcript, the newest ENTRY_MAX of them. */
+export function parseSubagentEntries(lines: string[]): TranscriptEntry[] {
+  return createEntryParser().push(lines).slice(-ENTRY_MAX)
 }
 
 /**
