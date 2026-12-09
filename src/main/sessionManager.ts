@@ -132,6 +132,13 @@ interface Session {
   shellTail?: ShellTail
   /** Every background shell seen, kept after it ends so its output stays readable. */
   seenShells?: Map<string, ShellRecord>
+  /**
+   * Children of the conversations it was in before (/clear, /resume), so their panes stay
+   * readable: a subagent's id with the transcript it belongs to, and each shell's record.
+   * Dropped when the session closes.
+   */
+  pastAgents?: Map<string, string>
+  pastShells?: Map<string, ShellRecord>
   /** A read for shells is under way: the next one waits for the next hook or tick. */
   shellsReading?: boolean
   /** A read of the git state is under way. */
@@ -322,7 +329,9 @@ export class SessionManager {
       at: this.deps.now()
     })
     if (e.transcriptPath && e.transcriptPath !== s.transcriptPath) {
-      // A different conversation (/clear, /resume): the old figures no longer apply.
+      // A different conversation (/clear, /resume): the old figures no longer apply, though the
+      // old children stay readable.
+      this.keepPastKids(s)
       s.transcriptPath = e.transcriptPath
       s.agentKids = undefined
       s.shellTail = undefined
@@ -338,6 +347,19 @@ export class SessionManager {
       }
     }
     if (REFRESH_HOOKS.has(e.name)) this.scheduleRefresh(s)
+  }
+
+  /** Remembers how to read the children of the conversation the session is leaving. */
+  private keepPastKids(s: Session): void {
+    const from = s.transcriptPath
+    if (from && s.agentKids?.length) {
+      s.pastAgents ??= new Map()
+      for (const k of s.agentKids) s.pastAgents.set(k.id, from)
+    }
+    if (s.seenShells?.size) {
+      s.pastShells ??= new Map()
+      for (const [shellId, shell] of s.seenShells) s.pastShells.set(shellId, shell)
+    }
   }
 
   /** The session's status line input arrived: it states the window size and the latest usage. */
@@ -448,16 +470,21 @@ export class SessionManager {
     this.deps.emitUpdated({ ...s.info })
   }
 
-  /** The read-only transcript of one of a session's children, finished or not; empty if unknown. */
+  /**
+   * The read-only transcript of one of a session's children, finished or not, also of a child of
+   * a conversation it was in before; empty if unknown.
+   */
   async subagentTranscript(id: SessionId, agentId: string): Promise<TranscriptEntry[]> {
     const s = this.sessions.get(id)
     const { readSubagentTranscript, readShellOutput } = this.deps
     if (!s) return []
-    const shell = s.seenShells?.get(agentId)
+    const shell = s.seenShells?.get(agentId) ?? s.pastShells?.get(agentId)
     if (shell) return readShellOutput ? readShellOutput(shell).catch(() => []) : []
-    if (!s.agentKids?.some((k) => k.id === agentId)) return []
-    if (!s.transcriptPath || !readSubagentTranscript) return []
-    return readSubagentTranscript(s.transcriptPath, agentId).catch(() => [])
+    const from = s.agentKids?.some((k) => k.id === agentId)
+      ? s.transcriptPath
+      : s.pastAgents?.get(agentId)
+    if (!from || !readSubagentTranscript) return []
+    return readSubagentTranscript(from, agentId).catch(() => [])
   }
 
   private async refreshContext(s: Session): Promise<void> {
@@ -510,6 +537,8 @@ export class SessionManager {
     const s = this.sessions.get(id)
     if (!s) return
     clearTimeout(s.refreshTimer)
+    s.pastAgents = undefined
+    s.pastShells = undefined
     const wasLive = !s.info.ended
     s.info = { ...s.info, ended: true }
     this.sessions.delete(id)

@@ -757,6 +757,27 @@ describe('SessionManager', () => {
       }
     })
 
+    it('still reads a child of the previous conversation after /clear', async () => {
+      vi.useFakeTimers()
+      try {
+        const x = withKids(() => [])
+        x.listSubagents.mockImplementation(async (p: string) => (p === 'T.jsonl' ? [kid()] : []))
+        const { id } = x.m.launch(dir, 'new', 80, 24)
+        x.m.handleHook({ sessionId: id, name: 'SubagentStart', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        x.m.handleHook({ sessionId: id, name: 'SessionStart', transcriptPath: 'new.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(x.listSubagents).toHaveBeenLastCalledWith('new.jsonl', 1000)
+        expect(await x.m.subagentTranscript(id, 'k1')).toEqual([
+          { kind: 'task', text: 'Find lookups' }
+        ])
+        expect(x.readSubagentTranscript).toHaveBeenLastCalledWith('T.jsonl', 'k1')
+        expect(await x.m.subagentTranscript(id, 'other')).toEqual([])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('drops its subagents when the session ends, and on /clear', async () => {
       vi.useFakeTimers()
       try {
@@ -897,6 +918,9 @@ describe('SessionManager', () => {
         expect(m.list()[0].subagents).toBeUndefined()
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
         expect(readShells).toHaveBeenLastCalledWith('new.jsonl', undefined, 1000)
+        // but its children stay readable: a finished pane keeps showing them
+        expect(await m.subagentTranscript(id, 'bshell001')).toEqual([{ kind: 'out', text: 'ok' }])
+        expect(readShellOutput).toHaveBeenLastCalledWith(record)
       } finally {
         vi.useRealTimers()
       }
