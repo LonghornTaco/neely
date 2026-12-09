@@ -135,21 +135,16 @@ export function createTranscriptReader(
     const handle = await fs.open(file, 'r')
     try {
       const buf = Buffer.alloc(size - c.size)
-      await handle.read(buf, 0, buf.length, c.size)
-      feed(c, buf)
-      c.size = size
+      const { bytesRead } = await handle.read(buf, 0, buf.length, c.size)
+      feed(c, buf.subarray(0, bytesRead))
+      c.size += bytesRead
     } finally {
       await handle.close()
     }
   }
 
-  return async (transcriptPath, agentId) => {
-    const dir = subagentDirFor(transcriptPath, path.sep)
-    if (!dir || !isAgentId(agentId)) return []
-    let file: string | null = null
+  async function read(file: string): Promise<TranscriptEntry[]> {
     try {
-      file = await check(path.join(dir, `agent-${agentId}.jsonl`))
-      if (!file) return []
       const { size } = await fs.stat(file)
       let c = cache.get(file)
       if (!c || size < c.size) {
@@ -160,9 +155,31 @@ export function createTranscriptReader(
       }
       return c.entries
     } catch {
-      if (file) cache.delete(file)
+      cache.delete(file)
       return []
     }
+  }
+
+  // One read at a time per file, so a read that starts while another is under way sees its result
+  // instead of reading the same bytes again.
+  const queue = new Map<string, Promise<unknown>>()
+
+  return async (transcriptPath, agentId) => {
+    const dir = subagentDirFor(transcriptPath, path.sep)
+    if (!dir || !isAgentId(agentId)) return []
+    let file: string | null
+    try {
+      file = await check(path.join(dir, `agent-${agentId}.jsonl`))
+    } catch {
+      return []
+    }
+    if (!file) return []
+    const run = (queue.get(file) ?? Promise.resolve()).then(() => read(file))
+    queue.set(file, run)
+    void run.then(() => {
+      if (queue.get(file) === run) queue.delete(file)
+    })
+    return run
   }
 }
 

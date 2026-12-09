@@ -96,6 +96,17 @@ describe('createTranscriptReader', () => {
     expect(texts(await read(transcript, 'a1'))).toEqual(['one', 'two'])
   })
 
+  it('does not repeat entries when two reads overlap', async () => {
+    const read = createTranscriptReader()
+    fs.writeFileSync(file(), note('one') + '\n')
+    await read(transcript, 'a1')
+    fs.appendFileSync(file(), note('two') + '\n')
+    const [a, b] = await Promise.all([read(transcript, 'a1'), read(transcript, 'a1')])
+    expect(texts(a)).toEqual(['one', 'two'])
+    expect(texts(b)).toEqual(['one', 'two'])
+    expect(texts(await read(transcript, 'a1'))).toEqual(['one', 'two'])
+  })
+
   it('starts over when the file got smaller', async () => {
     const read = createTranscriptReader()
     fs.writeFileSync(file(), [note('a'), note('b'), note('c')].join('\n') + '\n')
