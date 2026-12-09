@@ -12,6 +12,15 @@ files:
   - '!{docs,scripts,.superpowers}/**'
 asarUnpack:
   - resources/**
+# The `neely` command: cli.js and the scripts that start it, in resources/cli (on macOS
+# neely.app/Contents/Resources/cli). Outside the archive, so a shell can run them.
+extraResources:
+  - from: out/cli/cli.js
+    to: cli/cli.js
+  - from: src/cli/bin
+    to: cli
+    filter:
+      - '**/*'
 # The packaged program is the app and nothing else: it does not take Node options or a debugger
 # from its environment or command line, and it runs only the app.asar it was shipped with,
 # unchanged. runAsNode stays on: node-pty starts a helper with it on Windows (child_process.fork).
@@ -43,6 +52,8 @@ nsis:
   shortcutName: neely
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
+  # adds the `neely` command to PATH
+  include: build/installer.nsh
 npmRebuild: false
 # Where installed copies look for new versions (electron-updater): the releases of this
 # repository. Building does not publish; a release is uploaded separately.

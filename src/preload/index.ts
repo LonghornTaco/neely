@@ -40,7 +40,9 @@ const am: AmApi = {
   onUsage: (cb) => subscribe(IPC.usage, cb),
   onConfirm: (cb) => subscribe(IPC.confirmAsk, cb),
   answerConfirm: (id, ok) => ipcRenderer.send(IPC.confirmReply, id, ok),
-  onShutdown: (cb) => subscribe(IPC.shutdown, cb)
+  onShutdown: (cb) => subscribe(IPC.shutdown, cb),
+  onCliOpen: (cb) => subscribe(IPC.cliOpen, cb),
+  takeOpens: () => ipcRenderer.invoke(IPC.cliTake)
 }
 
 contextBridge.exposeInMainWorld('am', am)

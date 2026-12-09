@@ -34,6 +34,34 @@ Applications. The app is signed and notarized by Apple.
 - To remove it: `brew uninstall --cask neely` (add `--zap` to also delete its settings), or drag
   it from Applications to the Trash.
 
+## The neely command
+
+The Windows installer and the Homebrew cask also put a `neely` command on your PATH (open a
+new terminal after installing). It works whether or not the app is already running.
+
+```
+neely                     open neely, or bring it forward
+neely .                   start a session in this folder
+neely ~/code/api -c       ... continuing the folder's last conversation (--continue)
+neely ~/code/api -r       ... choosing from its past conversations (--resume)
+neely . --agent codex     ... with that agent instead of the one selected in neely
+neely status              list the open sessions: number, status, for how long, agent, folder
+neely status --json       the same, as JSON
+neely focus 2             bring neely forward on session 2 (or a folder name, or a path)
+neely --version
+```
+
+- A folder that is not in the launcher yet is added to it.
+- `status` and `focus` need the app to be running; they talk to it over a local server on
+  127.0.0.1 that answers only requests carrying a token, which the app writes to `cli.json` in its
+  data folder (readable by you only) and removes when it quits. They can list the sessions and
+  switch between them, nothing else.
+- The command is `cli.js` in the app's `resources/cli` folder, run on the app's own executable in
+  Node mode by `neely.cmd` (Windows) or `neely` (macOS); see `src/cli`. On Windows the installer
+  adds that folder to your user PATH and the uninstaller takes it off (`build/installer.nsh`).
+  With the macOS dmg instead of Homebrew, link it yourself:
+  `ln -s /Applications/neely.app/Contents/Resources/cli/neely /usr/local/bin/neely`.
+
 ## Requirements
 
 - Windows 11 with the native Windows Claude Code install (`claude` on `PATH`, not WSL), or
@@ -48,7 +76,7 @@ The app also runs on macOS, from source or as a packaged app (see Build). It nee
 to build it. What is different there:
 
 - Sessions run in your own shell (`$SHELL`, zsh by default), started as a login shell so your
-  profile applies. When the agent exits you are left in that shell, as on Windows.
+  profile applies.
 - At startup the app asks your login shell for its `PATH`, because an app started from the
   Finder or the Dock does not get the one your terminal has.
 - The window buttons are on the left, Cmd+Q quits (after the same question about busy
@@ -321,8 +349,7 @@ Each session's status is a small state machine in `src/shared/status.ts`, fed by
 3. Terminal output activity (fallback). Some moments fire no hook: pressing Escape mid-response,
    for example. So when a session is Working, outside a tool call, and its terminal has been
    quiet for 4 s (30 s inside a tool call), it shows Needs input; output resumes Working. A
-   session that has seen no hooks at all (for example `claude` typed by hand after Claude
-   exited) uses output only: output flowing = Working, quiet = Needs input. The same applies
+   session that has seen no hooks at all uses output only: output flowing = Working, quiet = Needs input. The same applies
    when hooks never arrive (disabled or blocked): if no hook has arrived 3 s after the first
    Enter you send, the session switches to output only until a hook does arrive.
 
@@ -453,6 +480,12 @@ ended stays "running" until the session ends. See `src/shared/shells.ts` and
 `src/main/shells.ts`.
 
 ## Closing a session
+
+When the agent quits by itself (`/exit`, or Ctrl+C at its prompt), its tile closes too, just as
+if you had closed it, and the same "Reopen" notice is offered. No shell is left behind: a
+`claude` typed into one would run without the hooks and settings neely starts it with, so its
+status, subagents and context would go unseen. An agent that exits with an error stays on
+screen as Ended, so its last output can be read.
 
 Closing a tile removes it at once. Behind it the agent is first asked to quit (Ctrl+C three
 times, 150 ms apart), given 3 s to leave, and then whatever is left of its process tree is

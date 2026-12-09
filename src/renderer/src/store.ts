@@ -6,13 +6,15 @@ import {
   type Layout,
   type LayoutAction
 } from '@shared/layout'
-import { AGENTS, DEFAULT_AGENT, isAgentKind, pickAgent, type AgentKind } from '@shared/agents'
+import { agentToLaunch, DEFAULT_AGENT, isAgentKind, type AgentKind } from '@shared/agents'
+import { addDir, hasDirPath } from '@shared/dirs'
 import { moveTo, placeAt } from '@shared/order'
 import type {
   ConfirmRequest,
   DirEntry,
   LaunchMode,
   LaunchResult,
+  OpenRequest,
   SessionId,
   SessionInfo,
   ShutdownProgress,
@@ -97,9 +99,14 @@ interface Store {
   saveDirs(dirs: DirEntry[]): void
   /**
    * Start a session in a saved directory; on success it opens focused, on failure shows the error.
-   * Ignored while another launch is pending.
+   * Ignored while another launch is pending. `agent` overrides the launcher's choice.
    */
-  launch(dirId: string, mode: LaunchMode): Promise<void>
+  launch(dirId: string, mode: LaunchMode, agent?: AgentKind): Promise<void>
+  /**
+   * Start the session the `neely` command asked for. Its folder is added to the list first if it
+   * is not there yet.
+   */
+  openRequested(req: OpenRequest): Promise<void>
   /** Fit a terminal (and its pty) to a pane's inner size. No-op when already that size. */
   fitPane(id: SessionId, width: number, height: number): void
 }
@@ -304,12 +311,13 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   // a second click while a launch is still pending is ignored, so one click makes one session
-  launch: singleFlight(async (dirId, mode) => {
-    const agent = pickAgent(get().launchAgent, get().installedAgents)
-    if (!agent) {
-      set({ error: NO_AGENT, launcherOpen: false })
+  launch: singleFlight(async (dirId, mode, asked) => {
+    const pick = agentToLaunch(asked, get().launchAgent, get().installedAgents, mode)
+    if (!pick.ok) {
+      set({ error: pick.error, launcherOpen: false })
       return
     }
+    const { agent } = pick
     const { cols, rows } = colsRowsFor(paneInnerSize('full', get().area))
     let result: Awaited<ReturnType<typeof window.am.launch>>
     try {
@@ -328,6 +336,16 @@ export const useStore = create<Store>()((set, get) => ({
     get().dispatchLayout({ type: 'pick', id: result.session.id })
   }),
 
+  openRequested: async (req) => {
+    if (!get().dirsLoaded) await get().loadDirs()
+    // could not read the list: loadDirs has said so
+    if (!get().dirsLoaded) return
+    if (!hasDirPath(get().dirs, req.path))
+      get().saveDirs(addDir(get().dirs, req.path, crypto.randomUUID()))
+    const dir = get().dirs.find((d) => hasDirPath([d], req.path))
+    if (dir) await get().launch(dir.id, req.mode, req.agent)
+  },
+
   fitPane: (id, width, height) => {
     const w = Math.floor(width)
     const h = Math.floor(height)
@@ -338,10 +356,6 @@ export const useStore = create<Store>()((set, get) => ({
   }
 }))
 
-/** Wire the store to the preload API and load the initial state. Returns an unsubscribe. */
-/** Shown when no agent's program is on PATH. PATH is read when the app starts. */
-export const NO_AGENT = `No agent found on PATH. Install one of ${AGENTS.map((a) => a.label).join(', ')}, then restart the app.`
-
 /** Asks main which agents are installed (again each time the launcher opens). */
 function refreshInstalledAgents(): void {
   void window.am.installedAgents().then(
@@ -350,6 +364,7 @@ function refreshInstalledAgents(): void {
   )
 }
 
+/** Wire the store to the preload API and load the initial state. Returns an unsubscribe. */
 export function initStore(): () => void {
   refreshInstalledAgents()
   const { addSession, removeSession, askConfirm } = useStore.getState()
@@ -357,6 +372,19 @@ export function initStore(): () => void {
   const offRemoved = window.am.onRemoved((id) => removeSession(id))
   const offConfirm = window.am.onConfirm((req) => askConfirm(req))
   const offShutdown = window.am.onShutdown((shutdown) => useStore.setState({ shutdown }))
+  // Sessions the `neely` command asked for are started one after another, and only once last
+  // run's sessions are back (a command that started the app comes in before that).
+  let restored = false
+  let opening = Promise.resolve()
+  const openRequested = (): void => {
+    if (!restored) return
+    opening = opening
+      .then(async () => {
+        for (const req of await window.am.takeOpens()) await useStore.getState().openRequested(req)
+      })
+      .catch((e: unknown) => console.error('could not open the requested session', e))
+  }
+  const offCliOpen = window.am.onCliOpen(openRequested)
   const offReveal = window.am.onReveal((id) => {
     const s = useStore.getState()
     if (!(id in s.sessions)) return
@@ -391,12 +419,17 @@ export function initStore(): () => void {
         })
     })
     .catch((e: unknown) => console.error('could not load sessions', e))
+    .finally(() => {
+      restored = true
+      openRequested()
+    })
   void useStore.getState().loadDirs()
   return () => {
     offUpdated()
     offRemoved()
     offConfirm()
     offShutdown()
+    offCliOpen()
     offReveal()
     offUsage()
   }

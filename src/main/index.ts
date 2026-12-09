@@ -10,12 +10,14 @@ import { APP_ID, APP_NAME, LEGACY_APP_ID } from '@shared/appName'
 import { IPC } from '@shared/types'
 import { overallStatus } from '@shared/statusColors'
 import type { Settings } from '@shared/settings'
-import type { ShutdownProgress, Status } from '@shared/types'
+import type { OpenRequest, ShutdownProgress, Status } from '@shared/types'
 import { mergeUsage, sameUsage, type AccountUsage } from '@shared/usage'
 import { statusIcon } from './appIcons'
 import { createClaudeAdapter, curlCanRelay, readUserStatusLine } from './adapters/claude'
 import { createCodexAdapter } from './adapters/codex'
 import { createPlainAdapters } from './adapters/plain'
+import { cliSessions, cliStateFile, openRequestOf } from './cliProtocol'
+import { startCliServer } from './cliServer'
 import { confirmBusy, registerConfirmReplies } from './dialogs'
 import { dialectFor, type ShellDialect } from './dialect'
 import { loginShellPath } from './loginEnv'
@@ -45,6 +47,9 @@ const IS_MAC = process.platform === 'darwin'
 let mainWindow: BrowserWindow | null = null
 let manager: SessionManager | null = null
 let hookServer: { close(): Promise<void> } | null = null
+let cliServer: { close(): Promise<void> } | null = null
+/** Sessions the `neely` command asked for, until the renderer takes them (IPC.cliTake). */
+const pendingOpens: OpenRequest[] = []
 let tickTimer: ReturnType<typeof setInterval> | null = null
 let shuttingDown = false
 /** Ending the sessions before the app exits: not begun, under way, or finished. */
@@ -67,6 +72,14 @@ function showWindow(): BrowserWindow | null {
   win.show()
   win.focus()
   return win
+}
+
+/** Queues the session a command line asks for, if it asks for one, and tells the renderer. */
+function takeOpenRequest(argv: readonly string[]): void {
+  const req = openRequestOf(argv)
+  if (!req) return
+  pendingOpens.push(req)
+  sendToRenderer(mainWindow, IPC.cliOpen)
 }
 
 /** Shows a notification and keeps it alive until it is dismissed or clicked. */
@@ -393,14 +406,38 @@ async function startBackend(): Promise<void> {
     manager,
     configDir: dataDir,
     getWindow: () => mainWindow,
-    getUsage: () => accountUsage
+    getUsage: () => accountUsage,
+    takeOpens: () => pendingOpens.splice(0)
   })
+
+  // `neely status` and `neely focus`. Without it the app works as before; the command says it
+  // cannot reach the app.
+  try {
+    cliServer = await startCliServer({
+      token: randomBytes(32).toString('hex'),
+      stateFile: cliStateFile(process.platform, process.env, homedir()),
+      platform: process.platform,
+      sessions: () => cliSessions(manager?.list() ?? [], Date.now()),
+      focus: (number) => {
+        const session = manager?.list()[number - 1]
+        const win = showWindow()
+        if (win && session) sendToRenderer(win, IPC.reveal, session.id)
+      }
+    })
+  } catch (err) {
+    console.error('the command line server did not start', err)
+  }
   registerConfirmReplies(() => mainWindow)
 }
 
-// One copy at a time: with the window hidden in the tray, starting the app again shows it.
+// One copy at a time: with the window hidden in the tray, starting the app again shows it. A
+// folder given to `neely` reaches the running copy this way too.
 if (!app.requestSingleInstanceLock()) app.quit()
-app.on('second-instance', () => void showWindow())
+else takeOpenRequest(process.argv)
+app.on('second-instance', (_e, argv) => {
+  showWindow()
+  takeOpenRequest(argv)
+})
 
 app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return
@@ -501,8 +538,10 @@ app.on('before-quit', (e) => {
   tickTimer = null
   const m = manager
   const server = hookServer
+  const cli = cliServer
   manager = null
   hookServer = null
+  cliServer = null
   const timeoutMs = shutdownTimeoutMs(m?.list().length ?? 0)
   const win = mainWindow
   const closing = (async () => {
@@ -511,6 +550,7 @@ app.on('before-quit', (e) => {
         sendToRenderer(win, IPC.shutdown, { closed, total } satisfies ShutdownProgress)
       )
       await server?.close()
+      await cli?.close()
     } catch (err) {
       console.error('shutdown failed', err)
     }

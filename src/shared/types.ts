@@ -1,3 +1,4 @@
+import type { AgentKind } from './agents'
 import type { ContextUsage } from './context'
 import type { GitInfo } from './git'
 import type { SubagentInfo } from './subagents'
@@ -54,12 +55,24 @@ export const IPC = {
   usage: 'usage:updated',
   confirmAsk: 'ui:confirm',
   confirmReply: 'ui:confirm-reply',
-  shutdown: 'app:shutdown'
+  shutdown: 'app:shutdown',
+  /** Main has sessions the `neely` command asked for; the renderer takes them with cliTake. */
+  cliOpen: 'cli:open',
+  cliTake: 'cli:take'
 } as const
 /** Quitting: how many of the sessions open at the time have been ended so far. */
 export interface ShutdownProgress {
   closed: number
   total: number
+}
+/**
+ * A session the `neely` command asked for: in `path` (absolute), in `mode`, with `agent` (none:
+ * the one the launcher has selected).
+ */
+export interface OpenRequest {
+  path: string
+  mode: LaunchMode
+  agent?: AgentKind
 }
 /** What starting (or reopening) a session gave: the session, or why there is none. */
 export type LaunchResult = { ok: true; session: SessionInfo } | { ok: false; error: string }

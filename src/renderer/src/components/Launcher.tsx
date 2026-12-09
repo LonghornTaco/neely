@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { AGENTS, agentDef, isAgentKind, pickAgent } from '@shared/agents'
+import { AGENTS, agentDef, isAgentKind, NO_AGENT, pickAgent } from '@shared/agents'
 import type { DirEntry, LaunchMode } from '@shared/types'
 import { addDir, removeDir, renameDir } from '@shared/dirs'
-import { NO_AGENT, useStore } from '../store'
+import { useStore } from '../store'
 import { XIcon } from './XIcon'
 
 const FOLDER_ICON = (

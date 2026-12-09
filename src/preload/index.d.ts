@@ -7,6 +7,7 @@ import type {
   DirEntry,
   LaunchMode,
   LaunchResult,
+  OpenRequest,
   RestoreResult,
   SessionId,
   SessionInfo,
@@ -68,6 +69,10 @@ export interface AmApi {
   answerConfirm(id: string, ok: boolean): void
   /** The app is quitting: how far ending the sessions has got. */
   onShutdown(cb: (progress: ShutdownProgress) => void): () => void
+  /** The `neely` command asked for sessions: take them with takeOpens. */
+  onCliOpen(cb: () => void): () => void
+  /** The sessions the `neely` command has asked for since the last call. */
+  takeOpens(): Promise<OpenRequest[]>
 }
 
 declare global {

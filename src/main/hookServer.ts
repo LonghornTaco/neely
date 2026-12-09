@@ -1,10 +1,9 @@
-import crypto from 'crypto'
 import http from 'http'
 import type { AddressInfo } from 'net'
 import { extractTranscriptPath, parseStatusLine, type StatusReport } from '@shared/context'
 import { parseRateLimits, type AccountUsage } from '@shared/usage'
 import { SECRET_HEADER, SESSION_HEADER, STATUS_ROUTE } from './adapters/types'
-import { sessionSecret } from './sessionSecret'
+import { secretMatches, sessionSecret } from './sessionSecret'
 
 /**
  * Only the start of a body is kept: enough to find a hook's transcript_path, never its tool
@@ -18,13 +17,6 @@ export interface HookEvent {
   notificationType?: string
   /** Where the agent says this session's transcript is. Not validated here. */
   transcriptPath?: string
-}
-
-function secretMatches(expected: string, given: string | undefined): boolean {
-  if (given === undefined) return false
-  const a = crypto.createHash('sha256').update(expected).digest()
-  const b = crypto.createHash('sha256').update(given).digest()
-  return crypto.timingSafeEqual(a, b)
 }
 
 function header(req: http.IncomingMessage, name: string): string | undefined {

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { AGENTS, DEFAULT_AGENT, agentLabel, isAgentKind, pickAgent } from './agents'
+import {
+  AGENTS,
+  DEFAULT_AGENT,
+  NO_AGENT,
+  agentLabel,
+  agentToLaunch,
+  isAgentKind,
+  pickAgent
+} from './agents'
 
 describe('agents', () => {
   it('knows its agents, Claude Code first', () => {
@@ -33,5 +41,33 @@ describe('pickAgent', () => {
   })
   it('is null when nothing is installed', () => {
     expect(pickAgent('claude', [])).toBeNull()
+  })
+})
+
+describe('agentToLaunch', () => {
+  it('uses the agent asked for when it is installed', () => {
+    expect(agentToLaunch('codex', 'claude', ['claude', 'codex'], 'new')).toEqual({
+      ok: true,
+      agent: 'codex'
+    })
+  })
+  it('refuses an agent asked for that is not installed', () => {
+    expect(agentToLaunch('codex', 'claude', ['claude'], 'new')).toEqual({
+      ok: false,
+      error: 'Codex is not installed (not found on PATH).'
+    })
+  })
+  it('otherwise picks as the launcher does', () => {
+    expect(agentToLaunch(undefined, 'codex', ['claude'], 'new')).toEqual({
+      ok: true,
+      agent: 'claude'
+    })
+    expect(agentToLaunch(undefined, 'claude', [], 'new')).toEqual({ ok: false, error: NO_AGENT })
+  })
+  it('refuses a mode the agent does not have', () => {
+    expect(agentToLaunch('grok', 'claude', null, 'resume')).toEqual({
+      ok: false,
+      error: 'Grok cannot pick from past conversations.'
+    })
   })
 })

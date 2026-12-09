@@ -49,3 +49,33 @@ export function pickAgent(wanted: AgentKind, installed: AgentKind[] | null): Age
   if (!installed || installed.includes(wanted)) return wanted
   return installed[0] ?? null
 }
+
+/** Shown when no agent's program is on PATH. PATH is read when the app starts. */
+export const NO_AGENT = `No agent found on PATH. Install one of ${AGENTS.map((a) => a.label).join(', ')}, then restart the app.`
+
+/**
+ * The agent a launch starts, or why it cannot: `asked` is one named for this launch (by the
+ * `neely` command), used only if installed; otherwise the launcher's `selected` one, as in
+ * pickAgent. The agent must also be able to start in `mode`.
+ */
+export function agentToLaunch(
+  asked: AgentKind | undefined,
+  selected: AgentKind,
+  installed: AgentKind[] | null,
+  mode: LaunchMode
+): { ok: true; agent: AgentKind } | { ok: false; error: string } {
+  let agent: AgentKind | null
+  if (asked) {
+    if (installed && !installed.includes(asked))
+      return { ok: false, error: `${agentLabel(asked)} is not installed (not found on PATH).` }
+    agent = asked
+  } else agent = pickAgent(selected, installed)
+  if (!agent) return { ok: false, error: NO_AGENT }
+  const modes: readonly LaunchMode[] = agentDef(agent).modes
+  if (!modes.includes(mode))
+    return {
+      ok: false,
+      error: `${agentLabel(agent)} cannot ${mode === 'resume' ? 'pick from past conversations' : 'continue a conversation'}.`
+    }
+  return { ok: true, agent }
+}

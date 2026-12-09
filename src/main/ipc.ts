@@ -7,7 +7,13 @@ import {
   type IpcMainEvent,
   type IpcMainInvokeEvent
 } from 'electron'
-import { IPC, type DirEntry, type LaunchResult, type RestoreResult } from '@shared/types'
+import {
+  IPC,
+  type DirEntry,
+  type LaunchResult,
+  type OpenRequest,
+  type RestoreResult
+} from '@shared/types'
 import { normalizeSettings } from '@shared/settings'
 import { isAgentKind } from '@shared/agents'
 import type { AccountUsage } from '@shared/usage'
@@ -39,6 +45,8 @@ export interface IpcDeps {
   getWindow(): BrowserWindow | null
   /** The Claude account's rate limits as last reported by a session. */
   getUsage(): AccountUsage | null
+  /** Hands over (and forgets) the sessions the `neely` command has asked for. */
+  takeOpens(): OpenRequest[]
 }
 
 /** Sends an event to the renderer, ignoring a missing or destroyed window. */
@@ -51,7 +59,7 @@ export function sendToRenderer(
     win.webContents.send(channel, ...args)
 }
 
-export function registerIpc({ manager, configDir, getWindow, getUsage }: IpcDeps): void {
+export function registerIpc({ manager, configDir, getWindow, getUsage, takeOpens }: IpcDeps): void {
   // Every channel answers the app's own window only (see isFromWindow).
   const handle = (
     channel: string,
@@ -70,6 +78,8 @@ export function registerIpc({ manager, configDir, getWindow, getUsage }: IpcDeps
   handle(IPC.listDirs, () => loadDirs(configDir))
 
   handle(IPC.getUsage, () => getUsage())
+
+  handle(IPC.cliTake, () => takeOpens())
 
   handle(IPC.saveDirs, (_e, dirs: unknown) => {
     if (!isDirEntryList(dirs)) throw new Error('Invalid directory list')
