@@ -45,16 +45,30 @@ export function formatTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(1)}M`
 }
 
+/**
+ * A model id as people say it: "claude-fable-5-2" -> "Fable 5.2", "claude-sonnet-4-5-20250929"
+ * -> "Sonnet 4.5". A "[1m]" marker is dropped; an id of any other shape is returned as given.
+ */
+export function modelLabel(id: string): string {
+  const m = /^claude-([a-z]+)-(\d+)-(\d{1,2})(?:-.*)?$/i.exec(id.replace(/\[1m\]$/i, ''))
+  if (!m) return id
+  return `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}`
+}
+
 function num(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0
 }
 
 /**
  * Finds the latest main-thread assistant reply in transcript lines (oldest first) and returns its
- * context usage. Subagent ("sidechain") replies have their own context and are skipped, as are
- * lines that are not valid JSON (the first line of a tail read is usually cut off).
+ * context usage. Subagent ("sidechain") replies have their own context and are skipped, unless
+ * `sidechain` is set: a subagent's own transcript has nothing else. Lines that are not valid JSON
+ * are skipped too (the first line of a tail read is usually cut off).
  */
-export function latestContext(lines: string[]): ContextUsage | null {
+export function latestContext(
+  lines: string[],
+  { sidechain = false }: { sidechain?: boolean } = {}
+): ContextUsage | null {
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]
     if (!line.includes('"usage"')) continue
@@ -66,7 +80,7 @@ export function latestContext(lines: string[]): ContextUsage | null {
     }
     if (typeof entry !== 'object' || entry === null) continue
     const e = entry as { type?: unknown; isSidechain?: unknown; message?: unknown }
-    if (e.type !== 'assistant' || e.isSidechain === true) continue
+    if (e.type !== 'assistant' || (e.isSidechain === true && !sidechain)) continue
     const m = e.message as { model?: unknown; usage?: unknown } | undefined
     if (typeof m !== 'object' || m === null || typeof m.usage !== 'object' || m.usage === null)
       continue

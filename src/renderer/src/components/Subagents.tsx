@@ -5,7 +5,7 @@ import {
   kidsLabel,
   type EntryKind,
   type SubagentInfo,
-  type TranscriptEntry
+  type SubagentView
 } from '@shared/subagents'
 import { shownKids, type Dock } from '@shared/dock'
 import type { SessionInfo } from '@shared/types'
@@ -163,20 +163,22 @@ function DockKidList({ parent, dock }: { parent: SessionInfo; dock: Dock }): Rea
   )
 }
 
+const NO_VIEW: SubagentView = { entries: [], context: null }
+
 /** Loads a subagent's transcript, and keeps reading it while the subagent is running. */
-function useTranscript(sessionId: string, kid: SubagentInfo): TranscriptEntry[] | null {
-  const [state, setState] = useState<{ key: string; entries: TranscriptEntry[] } | null>(null)
+function useTranscript(sessionId: string, kid: SubagentInfo): SubagentView | null {
+  const [state, setState] = useState<{ key: string; view: SubagentView } | null>(null)
   const key = `${sessionId}/${kid.id}`
   const working = kid.status === 'working'
   useEffect(() => {
     let live = true
     const load = (): void => {
       window.am.subagentTranscript(sessionId, kid.id).then(
-        (entries) => {
-          if (live) setState({ key, entries })
+        (view) => {
+          if (live) setState({ key, view })
         },
         () => {
-          if (live) setState((s) => (s?.key === key ? s : { key, entries: [] }))
+          if (live) setState((s) => (s?.key === key ? s : { key, view: NO_VIEW }))
         }
       )
     }
@@ -187,7 +189,7 @@ function useTranscript(sessionId: string, kid: SubagentInfo): TranscriptEntry[] 
       clearInterval(timer)
     }
   }, [sessionId, kid.id, key, working])
-  return state?.key === key ? state.entries : null
+  return state?.key === key ? state.view : null
 }
 
 /** The read-only transcript of one subagent. There is no input: only its parent can steer it. */
@@ -211,7 +213,8 @@ export function SubagentReader({
   onClose?: () => void
 }): React.JSX.Element {
   const pickChild = useStore((s) => s.pickChild)
-  const entries = useTranscript(parent.id, kid)
+  const view = useTranscript(parent.id, kid)
+  const entries = view?.entries ?? null
   const look = lookOf(kid)
   const bodyRef = useRef<HTMLDivElement>(null)
   /** Follow new entries unless the user has scrolled up to read. */

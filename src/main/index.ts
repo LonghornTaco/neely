@@ -465,7 +465,7 @@ async function startBackend(): Promise<void> {
     },
     readSubagentTranscript: async (p, agentId) => {
       const file = await transcriptFile(p)
-      return file ? readTranscript(file, agentId) : []
+      return file ? readTranscript(file, agentId) : { entries: [], context: null }
     },
     readShells: async (p, prev, since) => {
       const file = await transcriptFile(p)

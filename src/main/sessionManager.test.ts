@@ -628,9 +628,10 @@ describe('SessionManager', () => {
     function withKids(list: () => SubagentInfo[]) {
       const c2 = setup()
       const listSubagents = vi.fn(async (_p: string, _since: number) => list())
-      const readSubagentTranscript = vi.fn(async (_p: string, _id: string) => [
-        { kind: 'task' as const, text: 'Find lookups' }
-      ])
+      const readSubagentTranscript = vi.fn(async (_p: string, _id: string) => ({
+        entries: [{ kind: 'task' as const, text: 'Find lookups' }],
+        context: null
+      }))
       const m = new SessionManager({ ...c2.deps, listSubagents, readSubagentTranscript })
       return { ...c2, m, listSubagents, readSubagentTranscript }
     }
@@ -721,13 +722,14 @@ describe('SessionManager', () => {
       try {
         const x = withKids(() => [kid()])
         const { id } = x.m.launch(dir, 'new', 80, 24)
-        expect(await x.m.subagentTranscript(id, 'k1')).toEqual([])
+        expect(await x.m.subagentTranscript(id, 'k1')).toEqual({ entries: [], context: null })
         x.m.handleHook({ sessionId: id, name: 'SubagentStart', transcriptPath: 'T.jsonl' })
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
-        expect(await x.m.subagentTranscript(id, 'other')).toEqual([])
-        expect(await x.m.subagentTranscript(id, 'k1')).toEqual([
-          { kind: 'task', text: 'Find lookups' }
-        ])
+        expect(await x.m.subagentTranscript(id, 'other')).toEqual({ entries: [], context: null })
+        expect(await x.m.subagentTranscript(id, 'k1')).toEqual({
+          entries: [{ kind: 'task', text: 'Find lookups' }],
+          context: null
+        })
         expect(x.readSubagentTranscript).toHaveBeenCalledTimes(1)
         expect(x.readSubagentTranscript).toHaveBeenCalledWith('T.jsonl', 'k1')
       } finally {
@@ -748,9 +750,10 @@ describe('SessionManager', () => {
         x.m.tick()
         await vi.advanceTimersByTimeAsync(0)
         expect(x.m.list()[0].subagents).toEqual([])
-        expect(await x.m.subagentTranscript(id, 'k1')).toEqual([
-          { kind: 'task', text: 'Find lookups' }
-        ])
+        expect(await x.m.subagentTranscript(id, 'k1')).toEqual({
+          entries: [{ kind: 'task', text: 'Find lookups' }],
+          context: null
+        })
         expect(x.readSubagentTranscript).toHaveBeenCalledWith('T.jsonl', 'k1')
       } finally {
         vi.useRealTimers()
@@ -768,11 +771,12 @@ describe('SessionManager', () => {
         x.m.handleHook({ sessionId: id, name: 'SessionStart', transcriptPath: 'new.jsonl' })
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
         expect(x.listSubagents).toHaveBeenLastCalledWith('new.jsonl', 1000)
-        expect(await x.m.subagentTranscript(id, 'k1')).toEqual([
-          { kind: 'task', text: 'Find lookups' }
-        ])
+        expect(await x.m.subagentTranscript(id, 'k1')).toEqual({
+          entries: [{ kind: 'task', text: 'Find lookups' }],
+          context: null
+        })
         expect(x.readSubagentTranscript).toHaveBeenLastCalledWith('T.jsonl', 'k1')
-        expect(await x.m.subagentTranscript(id, 'other')).toEqual([])
+        expect(await x.m.subagentTranscript(id, 'other')).toEqual({ entries: [], context: null })
       } finally {
         vi.useRealTimers()
       }
@@ -848,9 +852,12 @@ describe('SessionManager', () => {
         m.handleHook({ sessionId: id, name: 'Stop' })
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
         expect(m.list()[0].subagents).toEqual([])
-        expect(await m.subagentTranscript(id, 'bshell001')).toEqual([{ kind: 'out', text: 'ok' }])
+        expect(await m.subagentTranscript(id, 'bshell001')).toEqual({
+          entries: [{ kind: 'out', text: 'ok' }],
+          context: null
+        })
         expect(readShellOutput).toHaveBeenCalledWith(record)
-        expect(await m.subagentTranscript(id, 'nope')).toEqual([])
+        expect(await m.subagentTranscript(id, 'nope')).toEqual({ entries: [], context: null })
       } finally {
         vi.useRealTimers()
       }
@@ -884,7 +891,10 @@ describe('SessionManager', () => {
         const m = new SessionManager({
           ...c2.deps,
           listSubagents: async () => [agent],
-          readSubagentTranscript: async () => [{ kind: 'task' as const, text: 'Find' }],
+          readSubagentTranscript: async () => ({
+            entries: [{ kind: 'task' as const, text: 'Find' }],
+            context: { tokens: 5000, model: 'claude-opus-5-5' }
+          }),
           readShells,
           readShellOutput
         })
@@ -903,9 +913,15 @@ describe('SessionManager', () => {
             startedAt: 1500
           }
         ])
-        expect(await m.subagentTranscript(id, 'bshell001')).toEqual([{ kind: 'out', text: 'ok' }])
+        expect(await m.subagentTranscript(id, 'bshell001')).toEqual({
+          entries: [{ kind: 'out', text: 'ok' }],
+          context: null
+        })
         expect(readShellOutput).toHaveBeenCalledWith(record)
-        expect(await m.subagentTranscript(id, 'k1')).toEqual([{ kind: 'task', text: 'Find' }])
+        expect(await m.subagentTranscript(id, 'k1')).toEqual({
+          entries: [{ kind: 'task', text: 'Find' }],
+          context: { tokens: 5000, model: 'claude-opus-5-5' }
+        })
 
         // a shell that has ended is no longer a child
         running = false
@@ -914,7 +930,10 @@ describe('SessionManager', () => {
         expect(readShells.mock.calls[1][1]?.offset).toBe(1)
         expect(m.list()[0].subagents).toEqual([agent])
         // it stays readable: the pane keeps showing it
-        expect(await m.subagentTranscript(id, 'bshell001')).toEqual([{ kind: 'out', text: 'ok' }])
+        expect(await m.subagentTranscript(id, 'bshell001')).toEqual({
+          entries: [{ kind: 'out', text: 'ok' }],
+          context: null
+        })
 
         // another conversation: what was found no longer applies
         m.handleHook({ sessionId: id, name: 'SessionStart', transcriptPath: 'new.jsonl' })
@@ -922,7 +941,10 @@ describe('SessionManager', () => {
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
         expect(readShells).toHaveBeenLastCalledWith('new.jsonl', undefined, 1000)
         // but its children stay readable: a finished pane keeps showing them
-        expect(await m.subagentTranscript(id, 'bshell001')).toEqual([{ kind: 'out', text: 'ok' }])
+        expect(await m.subagentTranscript(id, 'bshell001')).toEqual({
+          entries: [{ kind: 'out', text: 'ok' }],
+          context: null
+        })
         expect(readShellOutput).toHaveBeenLastCalledWith(record)
       } finally {
         vi.useRealTimers()

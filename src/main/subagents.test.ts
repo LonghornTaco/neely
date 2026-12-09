@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { SubagentView } from '@shared/subagents'
 import { createTranscriptReader, listSubagents, readSubagentTranscript } from './subagents'
 
 let root: string
@@ -49,6 +50,17 @@ describe('listSubagents', () => {
     expect(byId.c3).toMatchObject({ type: 'subagent', description: '', status: 'working' })
   })
 
+  it('reads the model from pickedEffortModel', async () => {
+    add('a1', { agentType: 'Explore', pickedEffortModel: 'claude-fable-5-2' })
+    add('b2', { agentType: 'Explore', pickedEffortModel: '' })
+    add('c3', { agentType: 'Explore', pickedEffortModel: 7 })
+    const kids = await listSubagents(transcript, 0)
+    const byId = Object.fromEntries(kids.map((k) => [k.id, k]))
+    expect(byId.a1.model).toBe('claude-fable-5-2')
+    expect(byId.b2).not.toHaveProperty('model')
+    expect(byId.c3).not.toHaveProperty('model')
+  })
+
   it('leaves out subagents started before `since`', async () => {
     add('old', { agentType: 'Explore', finished: true })
     expect(await listSubagents(transcript, Date.now() + 60_000)).toEqual([])
@@ -75,7 +87,7 @@ describe('createTranscriptReader', () => {
   const note = (text: string): string =>
     JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
   const file = (): string => path.join(dir, 'agent-a1.jsonl')
-  const texts = (entries: { text?: string }[]): (string | undefined)[] => entries.map((e) => e.text)
+  const texts = (view: SubagentView): string[] => view.entries.map((e) => e.text)
 
   it('adds only what was appended', async () => {
     const read = createTranscriptReader()
@@ -110,7 +122,7 @@ describe('createTranscriptReader', () => {
   it('starts over when the file got smaller', async () => {
     const read = createTranscriptReader()
     fs.writeFileSync(file(), [note('a'), note('b'), note('c')].join('\n') + '\n')
-    expect(await read(transcript, 'a1')).toHaveLength(3)
+    expect((await read(transcript, 'a1')).entries).toHaveLength(3)
     fs.writeFileSync(file(), note('new') + '\n')
     expect(texts(await read(transcript, 'a1'))).toEqual(['new'])
   })
@@ -147,7 +159,34 @@ describe('createTranscriptReader', () => {
   it('is empty for an unknown or unsafe id', async () => {
     const read = createTranscriptReader()
     add('a1', {}, [{ type: 'user', message: { content: 'Task one' } }])
-    expect(await read(transcript, 'nope')).toEqual([])
-    expect(await read(transcript, '..\\..\\sess')).toEqual([])
+    expect(await read(transcript, 'nope')).toEqual({ entries: [], context: null })
+    expect(await read(transcript, '..\\..\\sess')).toEqual({ entries: [], context: null })
+  })
+
+  it('reports the latest model and context of a transcript', async () => {
+    const reply = (model: string, input: number): string =>
+      // As Claude Code writes them: every line of a subagent's transcript is a sidechain.
+      JSON.stringify({
+        type: 'assistant',
+        isSidechain: true,
+        message: {
+          model,
+          content: [{ type: 'text', text: model }],
+          usage: { input_tokens: input, cache_read_input_tokens: 1000 }
+        }
+      })
+    const read = createTranscriptReader()
+    fs.writeFileSync(file(), note('start') + '\n')
+    expect((await read(transcript, 'a1')).context).toBeNull()
+    fs.appendFileSync(
+      file(),
+      [reply('claude-opus-5-5', 10), reply('claude-fable-5-2', 20)].join('\n') + '\n'
+    )
+    const latest = { tokens: 1020, model: 'claude-fable-5-2' }
+    expect((await read(transcript, 'a1')).context).toEqual(latest)
+    fs.appendFileSync(file(), JSON.stringify({ type: 'user', message: { content: 'more' } }) + '\n')
+    const view = await read(transcript, 'a1')
+    expect(texts(view)).toEqual(['start', 'claude-opus-5-5', 'claude-fable-5-2', 'more'])
+    expect(view.context).toEqual(latest)
   })
 })

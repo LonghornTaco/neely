@@ -1,3 +1,5 @@
+import type { ContextUsage } from './context'
+
 /**
  * A read-only child of a session: a subagent it started, or a command it has running in the
  * background (a shell). It only takes instructions from its parent. Either is listed only while
@@ -16,6 +18,8 @@ export interface SubagentInfo {
   startedAt: number
   /** Set once finished: when its transcript was last written. */
   endedAt?: number
+  /** The model it was started with, when known; a shell has none. */
+  model?: string
 }
 
 export type EntryKind = 'task' | 'note' | 'read' | 'search' | 'bash' | 'edit' | 'tool' | 'out'
@@ -24,6 +28,13 @@ export type EntryKind = 'task' | 'note' | 'read' | 'search' | 'bash' | 'edit' | 
 export interface TranscriptEntry {
   kind: EntryKind
   text: string
+}
+
+/** What the read-only view of a child shows: its entries, and its model and context when known. */
+export interface SubagentView {
+  entries: TranscriptEntry[]
+  /** The latest reply's context usage; null for a shell, or before the first reply. */
+  context: ContextUsage | null
 }
 
 const TEXT_MAX = 600
@@ -174,7 +185,8 @@ export function runningSubagents(
         type: k.type,
         description: k.description,
         status: 'working',
-        startedAt: k.startedAt
+        startedAt: k.startedAt,
+        ...(k.model ? { model: k.model } : {})
       }
     ]
   })
@@ -193,7 +205,8 @@ export function sameSubagents(a: SubagentInfo[] | undefined, b: SubagentInfo[]):
         k.startedAt === b[i].startedAt &&
         k.description === b[i].description &&
         k.kind === b[i].kind &&
-        k.type === b[i].type
+        k.type === b[i].type &&
+        k.model === b[i].model
     )
   )
 }

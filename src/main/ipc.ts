@@ -239,7 +239,9 @@ export function registerIpc({
   })
 
   handle(IPC.subagentTranscript, (_e, id: unknown, agentId: unknown) =>
-    isNonEmptyString(id) && isAgentId(agentId) ? manager.subagentTranscript(id, agentId) : []
+    isNonEmptyString(id) && isAgentId(agentId)
+      ? manager.subagentTranscript(id, agentId)
+      : { entries: [], context: null }
   )
 
   handle(IPC.clipboardText, () => clipboard.readText())

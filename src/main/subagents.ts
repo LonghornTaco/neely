@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { latestContext, type ContextUsage } from '@shared/context'
 import {
   createEntryParser,
   ENTRY_MAX,
@@ -7,6 +8,7 @@ import {
   parseSubagentEntries,
   subagentDirFor,
   type SubagentInfo,
+  type SubagentView,
   type TranscriptEntry
 } from '@shared/subagents'
 import { readTail } from './files'
@@ -30,6 +32,7 @@ interface Meta {
   agentType?: unknown
   description?: unknown
   finished?: unknown
+  pickedEffortModel?: unknown
 }
 
 async function readMeta(file: string, check: FileCheck): Promise<Meta> {
@@ -77,13 +80,15 @@ export async function listSubagents(
         if (stat.birthtimeMs < since) return null
         const meta = await readMeta(path.join(dir, `agent-${m[1]}.meta.json`), check)
         const finished = meta.finished === true
+        const model = meta.pickedEffortModel
         return {
           id: m[1],
           type: typeof meta.agentType === 'string' && meta.agentType ? meta.agentType : 'subagent',
           description: typeof meta.description === 'string' ? meta.description : '',
           status: finished ? 'finished' : 'working',
           startedAt: Math.round(stat.birthtimeMs),
-          ...(finished ? { endedAt: Math.round(stat.mtimeMs) } : {})
+          ...(finished ? { endedAt: Math.round(stat.mtimeMs) } : {}),
+          ...(typeof model === 'string' && model ? { model } : {})
         }
       } catch {
         return null
@@ -117,13 +122,17 @@ interface CachedTranscript {
   size: number
   parser: ReturnType<typeof createEntryParser>
   entries: TranscriptEntry[]
+  /** The latest reply's context usage seen so far. */
+  context: ContextUsage | null
   /** Bytes after the last newline: a line that is not finished yet. */
   rest: Buffer
 }
 
+const NO_VIEW: SubagentView = { entries: [], context: null }
+
 /**
- * Reads of the same transcript, over and over, without re-reading it: the cache keeps the entries
- * and the unfinished last line per file, and each read takes only the bytes added since the last
+ * Reads of the same transcript, over and over, without re-reading it: the cache keeps the entries,
+ * the latest context usage and the unfinished last line per file, and each read takes only the bytes added since the last
  * one. A file that got smaller, or grew by more than is read at once, is read again from its
  * tail. Errors give an empty list and drop the cache of that file. Only the files read last are
  * remembered. Tests may lower both limits.
@@ -131,7 +140,7 @@ interface CachedTranscript {
 export function createTranscriptReader(
   check: FileCheck = asGiven,
   { maxRead = MAX_READ, maxFiles = MAX_FILES }: { maxRead?: number; maxFiles?: number } = {}
-): (transcriptPath: string, agentId: string) => Promise<TranscriptEntry[]> {
+): (transcriptPath: string, agentId: string) => Promise<SubagentView> {
   // In the order last read, oldest first.
   const cache = new Map<string, CachedTranscript>()
 
@@ -140,7 +149,7 @@ export function createTranscriptReader(
     // A read that did not begin at byte 0 starts in the middle of a line: drop that fragment.
     const from = size > buf.length ? buf.indexOf(0x0a) + 1 || buf.length : 0
     return feed(
-      { size, parser: createEntryParser(), entries: [], rest: Buffer.alloc(0) },
+      { size, parser: createEntryParser(), entries: [], context: null, rest: Buffer.alloc(0) },
       buf.subarray(from)
     )
   }
@@ -151,6 +160,7 @@ export function createTranscriptReader(
     const lines = end < 0 ? [] : data.subarray(0, end).toString('utf8').split('\n')
     c.rest = data.subarray(end + 1)
     c.entries = [...c.entries, ...c.parser.push(lines)].slice(-ENTRY_MAX)
+    c.context = latestContext(lines, { sidechain: true }) ?? c.context
     return c
   }
 
@@ -166,7 +176,7 @@ export function createTranscriptReader(
     }
   }
 
-  async function read(file: string): Promise<TranscriptEntry[]> {
+  async function read(file: string): Promise<SubagentView> {
     try {
       const { size } = await fs.stat(file)
       let c = cache.get(file)
@@ -178,10 +188,10 @@ export function createTranscriptReader(
       }
       cache.set(file, c)
       while (cache.size > maxFiles) cache.delete(cache.keys().next().value!)
-      return c.entries
+      return { entries: c.entries, context: c.context }
     } catch {
       cache.delete(file)
-      return []
+      return NO_VIEW
     }
   }
 
@@ -191,7 +201,7 @@ export function createTranscriptReader(
 
   return async (transcriptPath, agentId) => {
     const file = await agentTranscriptFile(transcriptPath, agentId, check)
-    if (!file) return []
+    if (!file) return NO_VIEW
     const run = (queue.get(file) ?? Promise.resolve()).then(() => read(file))
     queue.set(file, run)
     void run.then(() => {

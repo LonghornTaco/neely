@@ -1,6 +1,6 @@
 import type { AgentKind } from '@shared/agents'
 import type { Settings } from '@shared/settings'
-import type { TranscriptEntry } from '@shared/subagents'
+import type { SubagentView } from '@shared/subagents'
 import type { AccountUsage } from '@shared/usage'
 import type {
   ConfirmRequest,
@@ -44,8 +44,8 @@ export interface AmApi {
   pathForFile(file: File): string
   /** http and https only; anything else is ignored. */
   openExternal(url: string): void
-  /** The read-only transcript of one of a session's subagents (latest entries). */
-  subagentTranscript(id: SessionId, agentId: string): Promise<TranscriptEntry[]>
+  /** The read-only view of one of a session's children: latest entries, model and context. */
+  subagentTranscript(id: SessionId, agentId: string): Promise<SubagentView>
   /**
    * Reopens last run's sessions if the setting is on. Does something only the first time it is
    * called in a run of the app.

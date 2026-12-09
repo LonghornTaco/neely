@@ -9,6 +9,7 @@ import {
   runningSubagents,
   sameSubagents,
   type SubagentInfo,
+  type SubagentView,
   type TranscriptEntry
 } from '@shared/subagents'
 import { conversationIdOf, type SavedSession } from '@shared/settings'
@@ -88,8 +89,8 @@ export interface SessionManagerDeps {
   readContext?(transcriptPath: string, adapter: AgentAdapter): Promise<ContextUsage | null>
   /** Lists the subagents started since `since`; omitted means subagents are not tracked. */
   listSubagents?(transcriptPath: string, since: number): Promise<SubagentInfo[]>
-  /** Reads one subagent's transcript for the read-only view. */
-  readSubagentTranscript?(transcriptPath: string, agentId: string): Promise<TranscriptEntry[]>
+  /** Reads one subagent's transcript, model and context for the read-only view. */
+  readSubagentTranscript?(transcriptPath: string, agentId: string): Promise<SubagentView>
   /**
    * Reads what a transcript has gained since `prev` and returns the background shells found so
    * far (started at or after `since`); omitted means shells are not tracked.
@@ -472,19 +473,25 @@ export class SessionManager {
 
   /**
    * The read-only transcript of one of a session's children, finished or not, also of a child of
-   * a conversation it was in before; empty if unknown.
+   * a conversation it was in before, with its model and context; empty if unknown. A shell has
+   * no model.
    */
-  async subagentTranscript(id: SessionId, agentId: string): Promise<TranscriptEntry[]> {
+  async subagentTranscript(id: SessionId, agentId: string): Promise<SubagentView> {
+    const none: SubagentView = { entries: [], context: null }
     const s = this.sessions.get(id)
     const { readSubagentTranscript, readShellOutput } = this.deps
-    if (!s) return []
+    if (!s) return none
     const shell = s.seenShells?.get(agentId) ?? s.pastShells?.get(agentId)
-    if (shell) return readShellOutput ? readShellOutput(shell).catch(() => []) : []
+    if (shell) {
+      if (!readShellOutput) return none
+      const entries = await readShellOutput(shell).catch(() => [])
+      return { entries, context: null }
+    }
     const from = s.agentKids?.some((k) => k.id === agentId)
       ? s.transcriptPath
       : s.pastAgents?.get(agentId)
-    if (!from || !readSubagentTranscript) return []
-    return readSubagentTranscript(from, agentId).catch(() => [])
+    if (!from || !readSubagentTranscript) return none
+    return readSubagentTranscript(from, agentId).catch(() => none)
   }
 
   private async refreshContext(s: Session): Promise<void> {

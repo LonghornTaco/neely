@@ -6,6 +6,7 @@ import {
   formatTokens,
   latestContext,
   meterLevel,
+  modelLabel,
   parseStatusLine
 } from './context'
 
@@ -46,6 +47,14 @@ describe('latestContext', () => {
       reply({ input_tokens: 99 }, { isSidechain: true })
     ]
     expect(latestContext(lines)?.tokens).toBe(5000)
+  })
+
+  it('reads subagent replies when asked to, for a subagent transcript', () => {
+    const lines = [
+      reply({ input_tokens: 5000 }),
+      reply({ input_tokens: 99 }, { isSidechain: true })
+    ]
+    expect(latestContext(lines, { sidechain: true })?.tokens).toBe(99)
   })
 
   it('skips cut-off and non-JSON lines', () => {
@@ -100,6 +109,28 @@ describe('formatTokens', () => {
     expect(formatTokens(477_703)).toBe('478k')
     expect(formatTokens(999_700)).toBe('1.0M')
     expect(formatTokens(1_240_000)).toBe('1.2M')
+  })
+})
+
+describe('modelLabel', () => {
+  it('names a model by family and version', () => {
+    expect(modelLabel('claude-fable-5-2')).toBe('Fable 5.2')
+    expect(modelLabel('claude-opus-5-5')).toBe('Opus 5.5')
+    expect(modelLabel('claude-haiku-5-5')).toBe('Haiku 5.5')
+  })
+
+  it('drops a date suffix', () => {
+    expect(modelLabel('claude-sonnet-4-5-20250929')).toBe('Sonnet 4.5')
+  })
+
+  it('drops a [1m] suffix', () => {
+    expect(modelLabel('claude-opus-5-5[1m]')).toBe('Opus 5.5')
+  })
+
+  it('returns anything else unchanged', () => {
+    expect(modelLabel('gpt-5-codex')).toBe('gpt-5-codex')
+    expect(modelLabel('claude-opus')).toBe('claude-opus')
+    expect(modelLabel('')).toBe('')
   })
 })
 
