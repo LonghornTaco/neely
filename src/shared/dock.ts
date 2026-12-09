@@ -77,7 +77,13 @@ export function offerChoices(d: Dock, three: PaneLayout): PaneLayout[] {
   return [fitsLayout(count, three)]
 }
 
-function sync(d: Dock, kids: SubagentInfo[], now: number): Dock {
+/**
+ * A child listed as finished counts the same as one that left the list: `kids` only ever holds
+ * working children. A finished child in a slot is held; any other is dropped.
+ */
+function sync(d: Dock, listed: SubagentInfo[], now: number): Dock {
+  const kids = listed.filter((k) => k.status !== 'finished')
+  const finished = new Map(listed.filter((k) => k.status === 'finished').map((k) => [k.id, k]))
   const known = new Set([...d.kids.map((k) => k.id), ...Object.keys(d.held)])
   const live = new Set(kids.map((k) => k.id))
   const fresh = kids
@@ -93,7 +99,8 @@ function sync(d: Dock, kids: SubagentInfo[], now: number): Dock {
   }
   for (const k of d.kids) {
     if (!live.has(k.id) && slotted.has(k.id) && !held[k.id]) {
-      held[k.id] = { ...k, status: 'finished', endedAt: now }
+      const done = finished.get(k.id)
+      held[k.id] = { ...(done ?? k), status: 'finished', endedAt: done?.endedAt ?? now }
     }
   }
   return { ...d, kids, held, arrivals }
@@ -110,7 +117,9 @@ function settle(d: Dock): Dock {
   }
   const next: Dock = { ...d, layout, slots: [...slots], arrivals: [] }
   if (layout !== null) {
-    const queue = arrivals.filter((id) => !next.slots.includes(id) && d.kids.some((k) => k.id === id))
+    const queue = arrivals.filter(
+      (id) => !next.slots.includes(id) && d.kids.some((k) => k.id === id)
+    )
     if (d.layout === null && queue.length > 0) next.slots[0] = queue.shift()!
     for (let i = 0; i < next.slots.length && queue.length > 0; i++) {
       if (next.slots[i] === null) next.slots[i] = queue.shift()!
@@ -133,7 +142,13 @@ function choose(d: Dock, layout: PaneLayout): Dock {
   const count = PANE_LAYOUTS[layout].slots
   const ordered = [...d.slots.filter((s): s is string => s !== null), ...waitingIds(d)]
   const slots: (string | null)[] = Array.from({ length: count }, (_, i) => ordered[i] ?? null)
-  return dropUnslotted({ ...d, layout, slots, offer: false, lastSlot: d.lastSlot < count ? d.lastSlot : 0 })
+  return dropUnslotted({
+    ...d,
+    layout,
+    slots,
+    offer: false,
+    lastSlot: d.lastSlot < count ? d.lastSlot : 0
+  })
 }
 
 function place(d: Dock, id: string, slot?: number): Dock {

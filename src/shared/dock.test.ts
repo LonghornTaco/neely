@@ -10,7 +10,11 @@ import {
   type Dock
 } from './dock'
 
-function kid(id: string, startedAt: number, status: 'working' | 'finished' = 'working'): SubagentInfo {
+function kid(
+  id: string,
+  startedAt: number,
+  status: 'working' | 'finished' = 'working'
+): SubagentInfo {
   return { id, type: 'Explore', description: id, status, startedAt }
 }
 
@@ -21,7 +25,12 @@ function synced(n: number, now = 100): Dock {
   return reduceDock(emptyDock, { type: 'sync', kids: ids(n), now })
 }
 
-function dockWith(layout: Dock['layout'], slots: (string | null)[], n: number, extra: Partial<Dock> = {}): Dock {
+function dockWith(
+  layout: Dock['layout'],
+  slots: (string | null)[],
+  n: number,
+  extra: Partial<Dock> = {}
+): Dock {
   return { ...emptyDock, layout, slots, kids: ids(n), ...extra }
 }
 
@@ -50,20 +59,18 @@ describe('dock reducer', () => {
 
   it('settle fills an empty slot with an arrival and moves nothing else', () => {
     const base = dockWith('stack', ['k1', null], 1)
-    const d = reduceDock(
-      reduceDock(base, { type: 'sync', kids: ids(2), now: 100 }),
-      { type: 'settle' }
-    )
+    const d = reduceDock(reduceDock(base, { type: 'sync', kids: ids(2), now: 100 }), {
+      type: 'settle'
+    })
     expect(d.slots).toEqual(['k1', 'k2'])
     expect(d.offer).toBe(false)
   })
 
   it('with quad full a new arrival waits and offer stays false', () => {
     const base = dockWith('quad', ['k1', 'k2', 'k3', 'k4'], 4)
-    const d = reduceDock(
-      reduceDock(base, { type: 'sync', kids: ids(5), now: 100 }),
-      { type: 'settle' }
-    )
+    const d = reduceDock(reduceDock(base, { type: 'sync', kids: ids(5), now: 100 }), {
+      type: 'settle'
+    })
     expect(d.slots).toEqual(['k1', 'k2', 'k3', 'k4'])
     expect(waitingIds(d)).toEqual(['k5'])
     expect(d.offer).toBe(false)
@@ -119,6 +126,47 @@ describe('dock reducer', () => {
     expect(back.held).toEqual({})
     expect(back.slots).toEqual(['k1'])
     expect(back.arrivals).toEqual([])
+  })
+
+  it('holds a slotted child that is listed as finished', () => {
+    const base = dockWith('stack', ['k1', 'k2'], 2)
+    const k1 = { ...kid('k1', 1, 'finished'), endedAt: 300 }
+    const d = reduceDock(base, { type: 'sync', kids: [k1, kid('k2', 2)], now: 500 })
+    expect(d.kids.map((k) => k.id)).toEqual(['k2'])
+    expect(d.held.k1).toMatchObject({ id: 'k1', status: 'finished', endedAt: 300 })
+    expect(d.slots).toEqual(['k1', 'k2'])
+    const noEnd = reduceDock(base, {
+      type: 'sync',
+      kids: [kid('k1', 1, 'finished'), kid('k2', 2)],
+      now: 500
+    })
+    expect(noEnd.held.k1).toMatchObject({ status: 'finished', endedAt: 500 })
+  })
+
+  it('drops a waiting child that is listed as finished', () => {
+    const base = dockWith('single', ['k1'], 3, { arrivals: ['k3'] })
+    const d = reduceDock(base, {
+      type: 'sync',
+      kids: [kid('k1', 1), kid('k2', 2, 'finished'), kid('k3', 3, 'finished')],
+      now: 500
+    })
+    expect(d.kids.map((k) => k.id)).toEqual(['k1'])
+    expect(d.held).toEqual({})
+    expect(d.arrivals).toEqual([])
+    expect(waitingIds(d)).toEqual([])
+    expect(shownKids(d).map((k) => k.id)).toEqual(['k1'])
+  })
+
+  it('a finished child closed with x does not come back as waiting', () => {
+    const base = dockWith('stack', ['k1', 'k2'], 2)
+    const listed = [kid('k1', 1, 'finished'), kid('k2', 2)]
+    const held = reduceDock(base, { type: 'sync', kids: listed, now: 500 })
+    const closed = reduceDock(held, { type: 'close', id: 'k1' })
+    const again = reduceDock(closed, { type: 'sync', kids: [...listed], now: 600 })
+    expect(shownKids(again).map((k) => k.id)).toEqual(['k2'])
+    expect(waitingIds(again)).toEqual([])
+    expect(again.slots).toEqual([null, 'k2'])
+    expect(again.arrivals).toEqual([])
   })
 
   it('close empties the slot; closing the last one with no kids left resets the dock', () => {
