@@ -139,6 +139,8 @@ const DIRS = SESSIONS.slice(0, 3).map((s) => ({ id: s.id, name: s.dirName, path:
 let dataCbs = []
 let confirmListener = null
 const confirmAnswers = []
+let updateListener = null
+let updateView = { supported: true, state: { kind: 'idle' }, result: null }
 
 const am = {
   listDirs: async () => DIRS,
@@ -197,9 +199,26 @@ const am = {
   answerConfirm: (id, ok) => {
     confirmAnswers.push({ id, ok })
   },
+  reopen: async () => ({ ok: false, error: 'not in the capture' }),
+  onShutdown: () => () => {},
+  onCliOpen: () => () => {},
+  takeOpens: async () => [],
+  getUpdate: async () => updateView,
+  onUpdate: (cb) => {
+    updateListener = cb
+    return () => {}
+  },
+  onShowUpdates: () => () => {},
+  checkUpdate: () => {},
+  restartToUpdate: () => {},
   // capture-only helpers: raise a confirm dialog and read back the answers
   __ask: (req) => confirmListener && confirmListener(req),
-  __answers: () => confirmAnswers.slice()
+  __answers: () => confirmAnswers.slice(),
+  // capture-only helper: show an update state (UpdateView) as main would push it
+  __setUpdate: (view) => {
+    updateView = view
+    if (updateListener) updateListener(view)
+  }
 }
 
 contextBridge.exposeInMainWorld('am', am)

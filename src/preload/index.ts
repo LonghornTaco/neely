@@ -42,7 +42,12 @@ const am: AmApi = {
   answerConfirm: (id, ok) => ipcRenderer.send(IPC.confirmReply, id, ok),
   onShutdown: (cb) => subscribe(IPC.shutdown, cb),
   onCliOpen: (cb) => subscribe(IPC.cliOpen, cb),
-  takeOpens: () => ipcRenderer.invoke(IPC.cliTake)
+  takeOpens: () => ipcRenderer.invoke(IPC.cliTake),
+  getUpdate: () => ipcRenderer.invoke(IPC.updateGet),
+  onUpdate: (cb) => subscribe(IPC.updateState, cb),
+  onShowUpdates: (cb) => subscribe(IPC.updateShow, cb),
+  checkUpdate: () => ipcRenderer.send(IPC.updateCheck),
+  restartToUpdate: () => ipcRenderer.send(IPC.updateRestart)
 }
 
 contextBridge.exposeInMainWorld('am', am)

@@ -12,7 +12,8 @@ import {
   type DirEntry,
   type LaunchResult,
   type OpenRequest,
-  type RestoreResult
+  type RestoreResult,
+  type UpdateView
 } from '@shared/types'
 import { normalizeSettings } from '@shared/settings'
 import { isAgentKind } from '@shared/agents'
@@ -47,6 +48,12 @@ export interface IpcDeps {
   getUsage(): AccountUsage | null
   /** Hands over (and forgets) the sessions the `neely` command has asked for. */
   takeOpens(): OpenRequest[]
+  /** What the Updates dialog shows. */
+  getUpdate(): UpdateView
+  /** "Check for Updates" in the Updates dialog. */
+  checkUpdate(): void
+  /** "Restart to Update" in the Updates dialog. */
+  restartToUpdate(): void
 }
 
 /** Sends an event to the renderer, ignoring a missing or destroyed window. */
@@ -59,7 +66,16 @@ export function sendToRenderer(
     win.webContents.send(channel, ...args)
 }
 
-export function registerIpc({ manager, configDir, getWindow, getUsage, takeOpens }: IpcDeps): void {
+export function registerIpc({
+  manager,
+  configDir,
+  getWindow,
+  getUsage,
+  takeOpens,
+  getUpdate,
+  checkUpdate,
+  restartToUpdate
+}: IpcDeps): void {
   // Every channel answers the app's own window only (see isFromWindow).
   const handle = (
     channel: string,
@@ -80,6 +96,10 @@ export function registerIpc({ manager, configDir, getWindow, getUsage, takeOpens
   handle(IPC.getUsage, () => getUsage())
 
   handle(IPC.cliTake, () => takeOpens())
+
+  handle(IPC.updateGet, () => getUpdate())
+  on(IPC.updateCheck, () => checkUpdate())
+  on(IPC.updateRestart, () => restartToUpdate())
 
   handle(IPC.saveDirs, (_e, dirs: unknown) => {
     if (!isDirEntryList(dirs)) throw new Error('Invalid directory list')

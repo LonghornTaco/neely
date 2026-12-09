@@ -11,7 +11,8 @@ import type {
   RestoreResult,
   SessionId,
   SessionInfo,
-  ShutdownProgress
+  ShutdownProgress,
+  UpdateView
 } from '@shared/types'
 
 export interface AmApi {
@@ -73,6 +74,16 @@ export interface AmApi {
   onCliOpen(cb: () => void): () => void
   /** The sessions the `neely` command has asked for since the last call. */
   takeOpens(): Promise<OpenRequest[]>
+  /** What the Updates dialog shows, as it is now. */
+  getUpdate(): Promise<UpdateView>
+  /** The update state or the result of a check changed. */
+  onUpdate(cb: (view: UpdateView) => void): () => void
+  /** Main asks to open the Updates dialog (the tray menu, a notification). */
+  onShowUpdates(cb: () => void): () => void
+  /** Check for a new version now; does nothing while one is being checked or downloaded. */
+  checkUpdate(): void
+  /** Quit (asking first when sessions are open), install the downloaded version, start again. */
+  restartToUpdate(): void
 }
 
 declare global {

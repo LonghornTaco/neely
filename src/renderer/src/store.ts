@@ -18,13 +18,17 @@ import type {
   SessionId,
   SessionInfo,
   ShutdownProgress,
-  Side
+  Side,
+  UpdateView
 } from '@shared/types'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings'
 import type { AccountUsage } from '@shared/usage'
 import { colsRowsFor, terminals } from './terminal/registry'
 import { paneInnerSize, TITLE_BAR_H, TOOLBAR_H, type Area } from './geometry'
 import { singleFlight } from './singleFlight'
+
+/** The tabs of the settings. */
+export type SettingsTab = 'general' | 'notifications' | 'updates'
 
 type Size = { width: number; height: number }
 
@@ -44,6 +48,10 @@ interface Store {
   /** The Claude account's rate limits; null until a session has reported them. */
   usage: AccountUsage | null
   settingsOpen: boolean
+  /** The settings' tab shown: kept while the app runs, so the settings open where they were left. */
+  settingsTab: SettingsTab
+  /** The updater's state, as main last told it (the Updates tab of the settings). */
+  update: UpdateView
   error: string | null
   /** The question main is waiting on, shown as the app's confirm dialog. */
   confirm: ConfirmRequest | null
@@ -85,7 +93,9 @@ interface Store {
   pickChild(parent: SessionId, child: string | null): void
   setLauncherOpen(open: boolean): void
   setLaunchAgent(agent: AgentKind): void
-  setSettingsOpen(open: boolean): void
+  /** Open or close the settings; `tab` opens them on that tab. */
+  setSettingsOpen(open: boolean, tab?: SettingsTab): void
+  setSettingsTab(tab: SettingsTab): void
   /** Change settings and persist them; on failure show the error and keep the old values. */
   updateSettings(patch: Partial<Settings>): void
   setError(error: string | null): void
@@ -139,6 +149,8 @@ export const useStore = create<Store>()((set, get) => ({
   settings: DEFAULT_SETTINGS,
   usage: null,
   settingsOpen: false,
+  settingsTab: 'general',
+  update: { supported: false, state: { kind: 'idle' }, result: null },
   error: null,
   confirm: null,
   family: null,
@@ -256,7 +268,14 @@ export const useStore = create<Store>()((set, get) => ({
   },
   setError: (error) => set({ error }),
 
-  setSettingsOpen: (open) => set({ settingsOpen: open, ...(open ? { launcherOpen: false } : {}) }),
+  setSettingsOpen: (open, tab) =>
+    set({
+      settingsOpen: open,
+      ...(open ? { launcherOpen: false } : {}),
+      ...(tab ? { settingsTab: tab } : {})
+    }),
+
+  setSettingsTab: (tab) => set({ settingsTab: tab }),
 
   updateSettings: (patch) => {
     const before = get().settings
@@ -398,6 +417,15 @@ export function initStore(): () => void {
     () => undefined
   )
   const offUsage = window.am.onUsage((usage) => useStore.setState({ usage }))
+  const offUpdate = window.am.onUpdate((update) => useStore.setState({ update }))
+  // the tray menu or a notification: main has started the check, the settings show it
+  const offShowUpdates = window.am.onShowUpdates(() =>
+    useStore.getState().setSettingsOpen(true, 'updates')
+  )
+  void window.am.getUpdate().then(
+    (update) => useStore.setState({ update }),
+    () => undefined
+  )
   void window.am.getUsage().then(
     // a figure pushed while this was on its way is the newer one
     (usage) => useStore.setState((s) => ({ usage: s.usage ?? usage })),
@@ -432,5 +460,7 @@ export function initStore(): () => void {
     offCliOpen()
     offReveal()
     offUsage()
+    offUpdate()
+    offShowUpdates()
   }
 }

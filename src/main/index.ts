@@ -1,4 +1,14 @@
-import { app, shell, BrowserWindow, dialog, Menu, Notification, Tray, session } from 'electron'
+import {
+  app,
+  shell,
+  BrowserWindow,
+  dialog,
+  Menu,
+  Notification,
+  Tray,
+  session,
+  type MenuItemConstructorOptions
+} from 'electron'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { execFile, execFileSync } from 'child_process'
 import { autoUpdater } from 'electron-updater'
@@ -10,7 +20,7 @@ import { APP_ID, APP_NAME, LEGACY_APP_ID } from '@shared/appName'
 import { IPC } from '@shared/types'
 import { overallStatus } from '@shared/statusColors'
 import type { Settings } from '@shared/settings'
-import type { OpenRequest, ShutdownProgress, Status } from '@shared/types'
+import type { OpenRequest, ShutdownProgress, Status, UpdateView } from '@shared/types'
 import { mergeUsage, sameUsage, type AccountUsage } from '@shared/usage'
 import { statusIcon } from './appIcons'
 import { createClaudeAdapter, curlCanRelay, readUserStatusLine } from './adapters/claude'
@@ -39,7 +49,7 @@ import { sessionBaseEnv } from './sessionEnv'
 import { resolveShell } from './shell'
 import { forgetToastIdentity, registerToastIdentity } from './toastIdentity'
 import { LEGACY_DATA_DIR, migrateUserData } from './migrate'
-import { isDeveloperIdSigned, startUpdater } from './updater'
+import { isDeveloperIdSigned, startUpdater, updateMenuLabel, type Updates } from './updater'
 import { hidesOnClose, quitWarning, trayTooltip, type QuitWarning } from './trayState'
 
 const IS_MAC = process.platform === 'darwin'
@@ -63,6 +73,10 @@ let tray: Tray | null = null
 let accountUsage: AccountUsage | null = null
 /** The "still running in the tray" note is shown once per run. */
 let trayHintShown = false
+/** The updater, when this copy updates itself (installed, and signed on macOS). */
+let updates: Updates | null = null
+/** "Restart to Update" was chosen: install the downloaded version once the sessions are ended. */
+let installAfterQuit = false
 
 /** Brings the window back from the tray, the taskbar or behind other windows. */
 function showWindow(): BrowserWindow | null {
@@ -119,8 +133,9 @@ function pendingQuitWarning(): QuitWarning | null {
 /**
  * Asks, in the app's own dialog, before quitting ends open sessions. The window is brought
  * forward for it. Resolves true when there is nothing to warn about or the user chose to quit.
+ * A restart to update asks the same, under its own title and button.
  */
-async function confirmQuit(): Promise<boolean> {
+async function confirmQuit(restart = false): Promise<boolean> {
   const warning = pendingQuitWarning()
   if (!warning) return true
   if (quitAsking) return false
@@ -130,9 +145,9 @@ async function confirmQuit(): Promise<boolean> {
     // nothing to ask in: quitting must still be possible
     if (!win) return true
     return await confirmBusy(win, {
-      title: warning.message,
+      title: restart ? `Restart ${APP_NAME} to update?` : warning.message,
       message: warning.detail,
-      confirmLabel: 'Quit'
+      confirmLabel: restart ? 'Restart' : 'Quit'
     })
   } finally {
     quitAsking = false
@@ -145,6 +160,60 @@ async function requestQuit(): Promise<void> {
   if (!(await confirmQuit())) return
   shuttingDown = true
   app.quit()
+}
+
+/**
+ * "Restart to Update": quits the way requestQuit does (asks first, ends every session), then
+ * installs the downloaded version and starts the app again (see 'before-quit').
+ */
+async function restartToUpdate(): Promise<void> {
+  if (shuttingDown || updates?.state().kind !== 'ready') return
+  if (!(await confirmQuit(true))) return
+  shuttingDown = true
+  installAfterQuit = true
+  app.quit()
+}
+
+/** What the Updates dialog shows. */
+function updateView(): UpdateView {
+  return updates
+    ? { supported: true, state: updates.state(), result: updates.result() }
+    : { supported: false, state: { kind: 'idle' }, result: null }
+}
+
+/**
+ * Brings the window forward with the Updates dialog open, and starts a check when nothing is
+ * under way yet. It shows each step as it happens, so nothing has to be clicked again.
+ */
+function showUpdates(): void {
+  const win = showWindow()
+  sendToRenderer(win, IPC.updateShow)
+  void updates?.checkNow()
+}
+
+/** The updates item, or nothing when this copy does not update itself. */
+function updateMenuItems(): MenuItemConstructorOptions[] {
+  if (!updates) return []
+  const ready = updates.state().kind === 'ready'
+  return [
+    {
+      label: updateMenuLabel(updates.state()),
+      click: () => (ready ? void restartToUpdate() : showUpdates())
+    }
+  ]
+}
+
+/** The label the menus were last built with: the download's progress does not rebuild them. */
+let menuUpdateLabel = ''
+
+/** Tells the Updates dialog, and rebuilds the menus when their item changed. */
+function updateChanged(): void {
+  sendToRenderer(mainWindow, IPC.updateState, updateView())
+  const label = updates ? updateMenuLabel(updates.state()) : ''
+  if (label === menuUpdateLabel) return
+  menuUpdateLabel = label
+  if (tray && !tray.isDestroyed()) tray.setContextMenu(trayMenu())
+  if (IS_MAC) Menu.setApplicationMenu(macMenu())
 }
 
 /** Base sizes of the app icon at 100% display scaling. */
@@ -183,6 +252,7 @@ function macMenu(): Menu {
       label: APP_NAME,
       submenu: [
         { role: 'about' },
+        ...updateMenuItems(),
         { type: 'separator' },
         { role: 'hide' },
         { role: 'hideOthers' },
@@ -196,15 +266,19 @@ function macMenu(): Menu {
   ])
 }
 
+function trayMenu(): Menu {
+  const update = updateMenuItems()
+  return Menu.buildFromTemplate([
+    { label: `Open ${APP_NAME}`, click: () => void showWindow() },
+    { type: 'separator' },
+    ...(update.length ? [...update, { type: 'separator' } as const] : []),
+    { label: `Quit ${APP_NAME}`, click: () => void requestQuit() }
+  ])
+}
+
 function createTray(): void {
   tray = new Tray(statusIcon(iconStatus, TRAY_ICON))
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: `Open ${APP_NAME}`, click: () => void showWindow() },
-      { type: 'separator' },
-      { label: `Quit ${APP_NAME}`, click: () => void requestQuit() }
-    ])
-  )
+  tray.setContextMenu(trayMenu())
   tray.on('click', () => void showWindow())
   refreshTray()
 }
@@ -407,7 +481,10 @@ async function startBackend(): Promise<void> {
     configDir: dataDir,
     getWindow: () => mainWindow,
     getUsage: () => accountUsage,
-    takeOpens: () => pendingOpens.splice(0)
+    takeOpens: () => pendingOpens.splice(0),
+    getUpdate: () => updateView(),
+    checkUpdate: () => void updates?.checkNow(),
+    restartToUpdate: () => void restartToUpdate()
   })
 
   // `neely status` and `neely focus`. Without it the app works as before; the command says it
@@ -486,22 +563,24 @@ app.whenReady().then(async () => {
   // Updates: the installed app only (from source there is nothing to update). On macOS only
   // an app signed for distribution can update itself, so a local build does not look.
   const startUpdates = (): void => {
-    startUpdater({
+    updates = startUpdater({
       updater: autoUpdater,
       enabled: () => settingOn('autoUpdate'),
       onReady: (version) =>
         notify(
           {
             title: `${APP_NAME} ${version} is ready`,
-            body: 'It will be installed the next time you quit. Your sessions keep running until then.',
+            body: 'It will be installed the next time you quit, or click here to install it now. Your sessions keep running until then.',
             silent: true
           },
-          () => void showWindow()
+          () => showUpdates()
         ),
+      onChange: () => updateChanged(),
       log: (message) => console.error(message),
       setTimeout,
       setInterval
     })
+    updateChanged()
   }
   if (app.isPackaged && process.platform === 'win32') startUpdates()
   else if (app.isPackaged && IS_MAC)
@@ -559,6 +638,11 @@ app.on('before-quit', (e) => {
   void settleWithin(closing, timeoutMs).then((inTime) => {
     if (!inTime) console.error(`shutdown did not finish within ${timeoutMs} ms; quitting`)
     shutdown = 'done'
-    app.quit()
+    // Restart to Update: the installer runs silently and starts the app again. It quits the app
+    // itself; when it cannot start (the download went missing), the app just quits.
+    if (installAfterQuit) {
+      autoUpdater.quitAndInstall(true, true)
+      setImmediate(() => app.quit())
+    } else app.quit()
   })
 })

@@ -175,7 +175,9 @@ The installed app keeps itself up to date ("Install updates automatically" in th
 settings, on by default). It looks at this repository's GitHub releases a moment after it starts
 and every six hours, downloads a newer version in the background, and installs it the next time
 you quit. It never restarts by itself, because a restart ends every open session; a notification
-says when a version is ready. With the setting off it does not look. Not when run from source,
+says when a version is ready, and "Restart to Update" (the Updates tab of the settings, or the
+tray menu) installs it right away and opens the app again. "Check for Updates" looks now instead
+of waiting. With the setting off it does not look on its own. Not when run from source,
 and not for a macOS app you built without a Developer ID certificate: macOS only lets a signed
 app replace itself.
 
@@ -193,7 +195,11 @@ public.
 
 ## Settings and session restore
 
-The gear button opens the settings: session restore, and the notification options below.
+The gear button opens the settings, in three tabs: General (session restore, the tray, the
+warning before quitting), Notifications, and Updates. Updates shows the installed version, the
+"Install updates automatically" setting, and the updater at work: Check for Updates, the
+download's progress, and Restart to Update once a new version is ready. "Check for Updates..." in
+the tray menu (and the app menu on macOS) opens that tab and starts a check.
 
 - Reopen sessions on start (off by default). When on, the app reads `sessions.json` at start and
   reopens each session in its folder with `claude --resume <conversation id>`, in the same tile

@@ -58,8 +58,32 @@ export const IPC = {
   shutdown: 'app:shutdown',
   /** Main has sessions the `neely` command asked for; the renderer takes them with cliTake. */
   cliOpen: 'cli:open',
-  cliTake: 'cli:take'
+  cliTake: 'cli:take',
+  /** Updates: main pushes the state (UpdateView) and asks to show the dialog; the renderer reads
+   * the state, starts a check and asks for the restart. */
+  updateState: 'update:state',
+  updateShow: 'update:show',
+  updateGet: 'update:get',
+  updateCheck: 'update:check',
+  updateRestart: 'update:restart'
 } as const
+/** Where the updater is. */
+export type UpdateState =
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  /** `percent`: 0 to 100, whole numbers. */
+  | { kind: 'downloading'; version: string; percent: number }
+  | { kind: 'ready'; version: string }
+/** How a check the user asked for ended, when it found nothing to download. */
+export type UpdateResult = { kind: 'up-to-date' } | { kind: 'failed'; message: string }
+/** What the Updates dialog shows. */
+export interface UpdateView {
+  /** This copy updates itself: installed, and signed on macOS. Otherwise there is nothing to do. */
+  supported: boolean
+  state: UpdateState
+  /** The outcome of the last check the user asked for; null while one is under way. */
+  result: UpdateResult | null
+}
 /** Quitting: how many of the sessions open at the time have been ended so far. */
 export interface ShutdownProgress {
   closed: number

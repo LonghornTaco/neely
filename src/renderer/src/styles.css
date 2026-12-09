@@ -1608,14 +1608,139 @@ button:focus-visible {
   background: #232936;
 }
 
+/* Settings: a header, then the tab list on the left and the tab's options on the right. Sized
+   to fit the smallest window (900 x 600) inside the backdrop's padding. */
 .settings-dialog {
-  width: 460px;
+  display: flex;
+  flex-direction: column;
+  width: 760px;
+  height: 520px;
+  max-height: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+
+.settings-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 14px 24px;
+  border-bottom: 1px solid var(--line);
 }
 
 .settings-title {
   font-size: 15px;
   font-weight: 600;
-  margin-bottom: 14px;
+}
+
+.settings-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.settings-close:hover {
+  background: #232936;
+  color: var(--text);
+}
+
+.settings-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.settings-nav {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 188px;
+  box-sizing: border-box;
+  padding: 12px;
+  border-right: 1px solid var(--line);
+}
+
+.settings-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-tab:hover {
+  background: #202531;
+  color: var(--text);
+}
+
+.settings-tab[aria-selected='true'] {
+  background: #252b38;
+  color: var(--text);
+  box-shadow: inset 3px 0 0 #5b9dff;
+}
+
+/* An update is ready: a dot on the Updates tab. */
+.settings-tab-badge {
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: #5b9dff;
+}
+
+.settings-pane {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 18px 24px 24px;
+}
+
+.settings-pane-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.settings-version {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+/* The updater's progress, under the Updates tab's options. */
+.settings-update {
+  margin-top: 8px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #161a22;
+}
+
+.settings-update .confirm-actions {
+  margin-top: 14px;
+}
+
+/* The updater's errors can be long (a whole HTTP response): they scroll. */
+.update-error {
+  max-height: 120px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .settings-row {
@@ -1679,7 +1804,8 @@ button:focus-visible {
 }
 
 .switch:focus-visible,
-.gear-button:focus-visible {
+.gear-button:focus-visible,
+.settings-close:focus-visible {
   outline: 2px solid #ffffff;
   outline-offset: 2px;
 }
@@ -1689,11 +1815,6 @@ button:focus-visible {
   font-size: 12px;
   color: #6f7887;
   font-family: var(--mono);
-}
-
-.settings-dialog {
-  max-height: 100%;
-  overflow-y: auto;
 }
 
 /* Git state of a session's folder: on grid tiles and in the focus header. */
