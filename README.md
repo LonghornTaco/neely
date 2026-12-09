@@ -179,6 +179,12 @@ says when a version is ready. With the setting off it does not look. Not when ru
 and not for a macOS app you built without a Developer ID certificate: macOS only lets a signed
 app replace itself.
 
+On Windows every install and update makes the Start menu and desktop shortcuts again if they are
+missing (electron-builder's update keeps only the ones still there), and adds a line to
+`%LOCALAPPDATA%\neely-updater\install.log`: the time, the version, whether it was an update, and
+whether each shortcut was present or created. Uninstalls add a line too. See
+`build/installer.nsh`.
+
 A release that installed copies can find needs these files from `dist/` attached to it. For
 Windows: `neely-<version>-setup.exe`, its `.blockmap` and `latest.yml`. For macOS:
 `neely-<version>-arm64-mac.zip`, its `.blockmap` and `latest-mac.yml` (and the `.dmg`, for people
