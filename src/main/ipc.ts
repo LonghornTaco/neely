@@ -29,7 +29,7 @@ import {
 import { installedAgents } from './installed'
 import type { SessionManager } from './sessionManager'
 import { isNonEmptyString } from '@shared/validate'
-import { isAgentId } from '@shared/subagents'
+import { isAgentId, NO_VIEW } from '@shared/subagents'
 import { confirmBusy } from './dialogs'
 import {
   isAllowedExternalUrl,
@@ -239,9 +239,7 @@ export function registerIpc({
   })
 
   handle(IPC.subagentTranscript, (_e, id: unknown, agentId: unknown) =>
-    isNonEmptyString(id) && isAgentId(agentId)
-      ? manager.subagentTranscript(id, agentId)
-      : { entries: [], context: null }
+    isNonEmptyString(id) && isAgentId(agentId) ? manager.subagentTranscript(id, agentId) : NO_VIEW
   )
 
   handle(IPC.clipboardText, () => clipboard.readText())

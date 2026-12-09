@@ -4,6 +4,7 @@ import {
   ENTRY_MAX,
   isAgentId,
   parseSubagentEntries,
+  runningSubagents,
   sameSubagents,
   subagentDirFor,
   type SubagentInfo
@@ -114,5 +115,28 @@ describe('sameSubagents', () => {
     expect(sameSubagents([kid], [{ ...kid }])).toBe(true)
     expect(sameSubagents([kid], [{ ...kid, status: 'finished', endedAt: 5 }])).toBe(false)
     expect(sameSubagents([kid], [])).toBe(false)
+  })
+
+  it('sameSubagents sees a changed model', () => {
+    expect(sameSubagents([{ ...kid, model: 'opus' }], [{ ...kid, model: 'sonnet' }])).toBe(false)
+    expect(sameSubagents([kid], [{ ...kid, model: 'sonnet' }])).toBe(false)
+  })
+})
+
+describe('runningSubagents', () => {
+  it('runningSubagents keeps the model of a waiting child', () => {
+    const done: SubagentInfo = {
+      id: 'a',
+      type: 'Explore',
+      description: 'd',
+      status: 'finished',
+      startedAt: 1,
+      endedAt: 5,
+      model: 'opus'
+    }
+    const [k] = runningSubagents([done], new Set(['a']))
+    expect(k.status).toBe('working')
+    expect(k.model).toBe('opus')
+    expect(k.endedAt).toBeUndefined()
   })
 })

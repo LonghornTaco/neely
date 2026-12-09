@@ -37,6 +37,12 @@ export interface SubagentView {
   context: ContextUsage | null
 }
 
+/** The view of a child that is unknown or unreadable. Shared and frozen: never mutate it. */
+export const NO_VIEW: SubagentView = Object.freeze({
+  entries: Object.freeze([]) as unknown as TranscriptEntry[],
+  context: null
+})
+
 const TEXT_MAX = 600
 /** The view keeps this many of the latest entries. */
 export const ENTRY_MAX = 300

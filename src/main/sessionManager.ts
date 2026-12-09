@@ -6,6 +6,7 @@ import { arrange } from '@shared/order'
 import { shellKids, type ShellRecord } from '@shared/shells'
 import { isBusyStatus } from '@shared/statusColors'
 import {
+  NO_VIEW,
   runningSubagents,
   sameSubagents,
   type SubagentInfo,
@@ -477,21 +478,20 @@ export class SessionManager {
    * no model.
    */
   async subagentTranscript(id: SessionId, agentId: string): Promise<SubagentView> {
-    const none: SubagentView = { entries: [], context: null }
     const s = this.sessions.get(id)
     const { readSubagentTranscript, readShellOutput } = this.deps
-    if (!s) return none
+    if (!s) return NO_VIEW
     const shell = s.seenShells?.get(agentId) ?? s.pastShells?.get(agentId)
     if (shell) {
-      if (!readShellOutput) return none
+      if (!readShellOutput) return NO_VIEW
       const entries = await readShellOutput(shell).catch(() => [])
       return { entries, context: null }
     }
     const from = s.agentKids?.some((k) => k.id === agentId)
       ? s.transcriptPath
       : s.pastAgents?.get(agentId)
-    if (!from || !readSubagentTranscript) return none
-    return readSubagentTranscript(from, agentId).catch(() => none)
+    if (!from || !readSubagentTranscript) return NO_VIEW
+    return readSubagentTranscript(from, agentId).catch(() => NO_VIEW)
   }
 
   private async refreshContext(s: Session): Promise<void> {

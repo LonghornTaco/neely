@@ -5,6 +5,7 @@ import {
   createEntryParser,
   ENTRY_MAX,
   isAgentId,
+  NO_VIEW,
   parseSubagentEntries,
   subagentDirFor,
   type SubagentInfo,
@@ -127,8 +128,6 @@ interface CachedTranscript {
   /** Bytes after the last newline: a line that is not finished yet. */
   rest: Buffer
 }
-
-const NO_VIEW: SubagentView = { entries: [], context: null }
 
 /**
  * Reads of the same transcript, over and over, without re-reading it: the cache keeps the entries,

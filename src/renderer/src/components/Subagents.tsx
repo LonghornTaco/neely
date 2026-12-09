@@ -4,6 +4,7 @@ import { formatAge } from '@shared/status'
 import {
   kidNoun,
   kidsLabel,
+  NO_VIEW,
   type EntryKind,
   type SubagentInfo,
   type SubagentView
@@ -163,8 +164,6 @@ function DockKidList({ parent, dock }: { parent: SessionInfo; dock: Dock }): Rea
     </>
   )
 }
-
-const NO_VIEW: SubagentView = { entries: [], context: null }
 
 /** Loads a subagent's transcript, and keeps reading it while the subagent is running. */
 function useTranscript(sessionId: string, kid: SubagentInfo): SubagentView | null {

@@ -41,6 +41,7 @@ import { createPtyFactory, killProcessTree } from './pty'
 import { SessionManager } from './sessionManager'
 import { allowedTranscriptFile, readLatestContext } from './transcript'
 import { realPathInside } from './files'
+import { NO_VIEW } from '@shared/subagents'
 import { createTranscriptReader, listSubagents } from './subagents'
 import { readShellOutput, readShells, shellOutputRoots } from './shells'
 import { isDevToolsToggle } from './shortcuts'
@@ -465,7 +466,7 @@ async function startBackend(): Promise<void> {
     },
     readSubagentTranscript: async (p, agentId) => {
       const file = await transcriptFile(p)
-      return file ? readTranscript(file, agentId) : { entries: [], context: null }
+      return file ? readTranscript(file, agentId) : NO_VIEW
     },
     readShells: async (p, prev, since) => {
       const file = await transcriptFile(p)
