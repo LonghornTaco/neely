@@ -735,6 +735,28 @@ describe('SessionManager', () => {
       }
     })
 
+    it('still reads a subagent that has finished', async () => {
+      vi.useFakeTimers()
+      try {
+        let running = true
+        const x = withKids(() => [running ? kid() : stopped()])
+        const { id } = x.m.launch(dir, 'new', 80, 24)
+        x.m.handleHook({ sessionId: id, name: 'SubagentStart', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        running = false
+        x.advance(SUBAGENT_POLL_MS)
+        x.m.tick()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(x.m.list()[0].subagents).toEqual([])
+        expect(await x.m.subagentTranscript(id, 'k1')).toEqual([
+          { kind: 'task', text: 'Find lookups' }
+        ])
+        expect(x.readSubagentTranscript).toHaveBeenCalledWith('T.jsonl', 'k1')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('drops its subagents when the session ends, and on /clear', async () => {
       vi.useFakeTimers()
       try {
@@ -768,6 +790,47 @@ describe('SessionManager', () => {
       status: 'working' as const,
       startedAt: 1000
     }
+
+    it('still reads a background shell that has finished', async () => {
+      vi.useFakeTimers()
+      try {
+        const c2 = setup()
+        let running = true
+        const readShells = async (file: string, prev: ShellTail | undefined): Promise<ShellTail> => ({
+          file,
+          offset: (prev?.offset ?? 0) + 1,
+          carry: Buffer.alloc(0),
+          scan: {
+            pending: new Map(),
+            stopping: new Map(),
+            shells: new Map(running ? [['bshell001', record]] : []),
+            waiting: new Set()
+          }
+        })
+        const readShellOutput = vi.fn(async (_s: ShellRecord) => [
+          { kind: 'out' as const, text: 'ok' }
+        ])
+        const m = new SessionManager({
+          ...c2.deps,
+          listSubagents: async () => [],
+          readShells,
+          readShellOutput
+        })
+        const { id } = m.launch(dir, 'new', 80, 24)
+        m.handleHook({ sessionId: id, name: 'PostToolUse', transcriptPath: 'T.jsonl' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(m.list()[0].subagents).toHaveLength(1)
+        running = false
+        m.handleHook({ sessionId: id, name: 'Stop' })
+        await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
+        expect(m.list()[0].subagents).toEqual([])
+        expect(await m.subagentTranscript(id, 'bshell001')).toEqual([{ kind: 'out', text: 'ok' }])
+        expect(readShellOutput).toHaveBeenCalledWith(record)
+        expect(await m.subagentTranscript(id, 'nope')).toEqual([])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
 
     it('lists shells with the subagents, reads on from where it was, and shows their output', async () => {
       vi.useFakeTimers()
@@ -826,7 +889,8 @@ describe('SessionManager', () => {
         await vi.advanceTimersByTimeAsync(CONTEXT_READ_DELAY_MS)
         expect(readShells.mock.calls[1][1]?.offset).toBe(1)
         expect(m.list()[0].subagents).toEqual([agent])
-        expect(await m.subagentTranscript(id, 'bshell001')).toEqual([])
+        // it stays readable: the pane keeps showing it
+        expect(await m.subagentTranscript(id, 'bshell001')).toEqual([{ kind: 'out', text: 'ok' }])
 
         // another conversation: what was found no longer applies
         m.handleHook({ sessionId: id, name: 'SessionStart', transcriptPath: 'new.jsonl' })

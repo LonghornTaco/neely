@@ -130,6 +130,8 @@ interface Session {
   agentKids?: SubagentInfo[]
   /** How far its transcript has been read for background shells, and what was found. */
   shellTail?: ShellTail
+  /** Every background shell seen, kept after it ends so its output stays readable. */
+  seenShells?: Map<string, ShellRecord>
   /** A read for shells is under way: the next one waits for the next hook or tick. */
   shellsReading?: boolean
   /** A read of the git state is under way. */
@@ -324,6 +326,7 @@ export class SessionManager {
       s.transcriptPath = e.transcriptPath
       s.agentKids = undefined
       s.shellTail = undefined
+      s.seenShells = undefined
       const conversationId = conversationIdOf(e.transcriptPath)
       if (conversationId && conversationId !== s.conversationId) {
         s.conversationId = conversationId
@@ -422,6 +425,8 @@ export class SessionManager {
       const tail = await readShells(from, s.shellTail, s.launchedAt)
       if (this.sessions.get(s.info.id) !== s || s.transcriptPath !== from) return
       s.shellTail = tail
+      s.seenShells ??= new Map()
+      for (const [shellId, shell] of tail.scan.shells) s.seenShells.set(shellId, shell)
       this.publishKids(s)
     } catch {
       // nothing new is known
@@ -443,16 +448,14 @@ export class SessionManager {
     this.deps.emitUpdated({ ...s.info })
   }
 
-  /** The read-only transcript of one of a session's subagents; empty if unknown. */
+  /** The read-only transcript of one of a session's children, finished or not; empty if unknown. */
   async subagentTranscript(id: SessionId, agentId: string): Promise<TranscriptEntry[]> {
     const s = this.sessions.get(id)
     const { readSubagentTranscript, readShellOutput } = this.deps
-    const kid = s?.info.subagents?.find((k) => k.id === agentId)
-    if (!s || !kid) return []
-    if (kid.kind === 'shell') {
-      const shell = s.shellTail?.scan.shells.get(agentId)
-      return shell && readShellOutput ? readShellOutput(shell).catch(() => []) : []
-    }
+    if (!s) return []
+    const shell = s.seenShells?.get(agentId)
+    if (shell) return readShellOutput ? readShellOutput(shell).catch(() => []) : []
+    if (!s.agentKids?.some((k) => k.id === agentId)) return []
     if (!s.transcriptPath || !readSubagentTranscript) return []
     return readSubagentTranscript(s.transcriptPath, agentId).catch(() => [])
   }
