@@ -126,7 +126,6 @@ not meant to be handed to other people and does not update itself. To install th
 The packaged app and `npm run dev` share one settings folder and only one copy runs at a time,
 so quit one before starting the other.
 
-
 Checks: `npm test` (unit tests, vitest), `npm run typecheck`, `npm run lint`.
 
 End-to-end run against real Claude Code (opens the app window, sends a few tiny prompts):
