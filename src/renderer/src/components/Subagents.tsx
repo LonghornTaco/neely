@@ -7,11 +7,13 @@ import {
   type SubagentInfo,
   type TranscriptEntry
 } from '@shared/subagents'
+import { shownKids, type Dock } from '@shared/dock'
 import type { SessionInfo } from '@shared/types'
 import type { Rect } from '../geometry'
 import { STATUS } from '../theme'
 import { useStore } from '../store'
 import { Age } from './Tile'
+import { boxStyle, keepFocus, KID_DRAG_TYPE } from './stageBox'
 import { XIcon } from './XIcon'
 
 /** While a subagent runs, its open transcript is read again this often. */
@@ -37,37 +39,66 @@ function viewNoun(kid: SubagentInfo): string {
   return kid.kind === 'shell' ? 'output' : 'transcript'
 }
 
-/** A small tile for one child. Clicking it shows (or hides) its read-only view. */
+/** Where a child stands in its parent's docked panes (full focus view). */
+export type DockState = 'starting' | 'waiting' | 'inPane'
+
+const DOCK_LABEL: Record<DockState, string> = {
+  starting: 'Starting...',
+  waiting: 'Waiting',
+  inPane: 'In a pane'
+}
+
+/**
+ * A small tile for one child. Clicking it shows (or hides) its read-only view; with `dock`, it
+ * shows where the child stands in the docked panes instead, and only a waiting one does anything.
+ */
 function SubagentTile({
   kid,
   selected,
   compact,
+  dock,
   onPick
 }: {
   kid: SubagentInfo
   selected: boolean
   /** No preview area: used in the grid panel's list while a transcript is open. */
   compact?: boolean
+  dock?: DockState
   onPick(): void
 }): React.JSX.Element {
   const look = lookOf(kid)
   const working = kid.status === 'working'
+  const waiting = dock === 'waiting'
+  const label = dock ? DOCK_LABEL[dock] : look.label
+  const ariaLabel = dock
+    ? `${kid.type}, ${look.label}, ${label}${waiting ? ', put in a pane' : ''}: ${kid.description}`
+    : `${selected ? 'Hide' : 'Show'} ${viewNoun(kid)} of ${kid.type}, ${look.label}: ${kid.description}`
   return (
     <button
       type="button"
-      className={`kid-tile${compact ? ' compact' : ''}${selected ? ' selected' : ''}`}
+      className={`kid-tile${compact ? ' compact' : ''}${selected ? ' selected' : ''}${dock ? ` dock-${dock}` : ''}`}
       style={{ '--kid': look.color } as React.CSSProperties}
-      aria-pressed={selected}
-      aria-label={`${selected ? 'Hide' : 'Show'} ${viewNoun(kid)} of ${kid.type}, ${look.label}: ${kid.description}`}
+      aria-pressed={dock ? undefined : selected}
+      aria-disabled={dock && !waiting ? true : undefined}
+      aria-label={ariaLabel}
       title={kid.description}
-      onClick={onPick}
+      draggable={waiting || undefined}
+      onDragStart={
+        waiting
+          ? (e) => {
+              e.dataTransfer.setData(KID_DRAG_TYPE, kid.id)
+              e.dataTransfer.effectAllowed = 'move'
+            }
+          : undefined
+      }
+      onClick={dock && !waiting ? undefined : onPick}
     >
       {!compact && <span className="kid-preview">{kid.description}</span>}
       <span className="kid-footer">
         <span className="kid-name">{kid.type}</span>
         <span className="kid-status">
           <span className={working ? 'kid-dot pulse' : 'kid-dot'} />
-          <span className="kid-label">{look.label}</span>
+          <span className="kid-label">{label}</span>
           {working ? (
             <Age since={kid.startedAt} />
           ) : (
@@ -106,6 +137,31 @@ function KidList({
   )
 }
 
+/** Full focus: every child of a docked parent, including finished ones still in a pane. */
+function DockKidList({ parent, dock }: { parent: SessionInfo; dock: Dock }): React.JSX.Element {
+  const dockAct = useStore((s) => s.dockAct)
+  return (
+    <>
+      {shownKids(dock).map((kid) => {
+        const state: DockState = dock.slots.includes(kid.id)
+          ? 'inPane'
+          : dock.arrivals.includes(kid.id)
+            ? 'starting'
+            : 'waiting'
+        return (
+          <SubagentTile
+            key={kid.id}
+            kid={kid}
+            selected={false}
+            dock={state}
+            onPick={() => dockAct(parent.id, { type: 'place', id: kid.id })}
+          />
+        )
+      })}
+    </>
+  )
+}
+
 /** Loads a subagent's transcript, and keeps reading it while the subagent is running. */
 function useTranscript(sessionId: string, kid: SubagentInfo): TranscriptEntry[] | null {
   const [state, setState] = useState<{ key: string; entries: TranscriptEntry[] } | null>(null)
@@ -134,15 +190,24 @@ function useTranscript(sessionId: string, kid: SubagentInfo): TranscriptEntry[] 
 }
 
 /** The read-only transcript of one subagent. There is no input: only its parent can steer it. */
-function SubagentReader({
+export function SubagentReader({
   parent,
   kid,
-  hint
+  hint,
+  bare,
+  onClose
 }: {
   parent: SessionInfo
   kid: SubagentInfo
   /** Focus view: a line under the transcript saying where to type instead. */
   hint?: boolean
+  /**
+   * A docked pane: no footer, the status in the header, and a close button only when `onClose`
+   * is given.
+   */
+  bare?: boolean
+  /** What the close button does; by default it closes the opened family's transcript. */
+  onClose?: () => void
 }): React.JSX.Element {
   const pickChild = useStore((s) => s.pickChild)
   const entries = useTranscript(parent.id, kid)
@@ -184,15 +249,19 @@ function SubagentReader({
             </svg>
             Read-only
           </span>
+          {bare && <span className="kid-reader-state">{look.label}</span>}
         </span>
-        <button
-          type="button"
-          className="kid-reader-close"
-          aria-label={`Close ${viewNoun(kid)}`}
-          onClick={() => pickChild(parent.id, null)}
-        >
-          <XIcon />
-        </button>
+        {(!bare || onClose) && (
+          <button
+            type="button"
+            className="kid-reader-close"
+            aria-label={`Close ${viewNoun(kid)}`}
+            onMouseDown={bare ? keepFocus : undefined}
+            onClick={onClose ?? (() => pickChild(parent.id, null))}
+          >
+            <XIcon />
+          </button>
+        )}
       </header>
       <div
         ref={bodyRef}
@@ -233,7 +302,7 @@ function SubagentReader({
           </>
         )}
       </div>
-      {hint && (
+      {hint && !bare && (
         <footer className="kid-reader-hint">
           No input here. To {kid.kind === 'shell' ? 'stop' : 'steer'} this {kidNoun(kid)}, reply in{' '}
           {parent.dirName}.
@@ -241,10 +310,6 @@ function SubagentReader({
       )}
     </section>
   )
-}
-
-function boxStyle(rect: Rect, offsetY: number): React.CSSProperties {
-  return { left: rect.x, top: rect.y + offsetY, width: rect.w, height: rect.h }
 }
 
 /** Grid: the panel under a row, listing the subagents of the opened session. */
@@ -284,7 +349,8 @@ export function ChildColumn({
   reader,
   selectedId,
   offsetY,
-  row
+  row,
+  dock
 }: {
   parent: SessionInfo
   column: Rect
@@ -292,6 +358,8 @@ export function ChildColumn({
   selectedId: string | null
   offsetY: number
   row?: boolean
+  /** Full focus: list the parent's docked children, with where each one stands. */
+  dock?: Dock
 }): React.JSX.Element {
   const kid = reader ? parent.subagents?.find((k) => k.id === selectedId) : undefined
   return (
@@ -305,9 +373,13 @@ export function ChildColumn({
         className={row ? 'child-column row' : 'child-column'}
         style={boxStyle(column, offsetY)}
         role="group"
-        aria-label={`${kidsLabel(parent.subagents ?? [])} of ${parent.dirName}`}
+        aria-label={`${kidsLabel(dock ? shownKids(dock) : (parent.subagents ?? []))} of ${parent.dirName}`}
       >
-        <KidList parent={parent} selectedId={kid?.id ?? null} compact={row} />
+        {dock ? (
+          <DockKidList parent={parent} dock={dock} />
+        ) : (
+          <KidList parent={parent} selectedId={kid?.id ?? null} compact={row} />
+        )}
       </div>
     </>
   )

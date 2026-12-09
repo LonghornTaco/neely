@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { emptyDock } from '@shared/dock'
 import { activeId, paneIds, type Layout } from '@shared/layout'
 import type { SessionId, Side } from '@shared/types'
 import { computePlacements, type KidsView } from '../geometry'
@@ -8,6 +9,7 @@ import { Tile } from './Tile'
 import { FocusHeader } from './FocusHeader'
 import { EmptySlot } from './EmptySlot'
 import { ChildColumn, FamilyPanel } from './Subagents'
+import { DockedPanes } from './DockedPanes'
 import { useTileDrag } from './useTileDrag'
 import { ViewingTile } from './ViewingTile'
 import { UndoClose } from './UndoClose'
@@ -81,6 +83,7 @@ export function TileLayer(): React.JSX.Element {
   const layout = useStore((s) => s.layout)
   const area = useStore((s) => s.area)
   const family = useStore((s) => s.family)
+  const docks = useStore((s) => s.docks)
   const resizing = useStageSize(stageRef)
   usePaneFocus(layout)
 
@@ -95,13 +98,32 @@ export function TileLayer(): React.JSX.Element {
   const selectedKid = familyParent?.subagents?.some((k) => k.id === family?.child)
     ? (family?.child ?? null)
     : null
+  // Full focus shows the focused session's children as docked panes instead of one transcript.
+  const fullId = layout.mode === 'full' ? layout.id : null
+  const dock = fullId ? (docks[fullId] ?? emptyDock) : null
   const kidsView: KidsView = {
-    withKids: new Set(order.filter((id) => (sessions[id]?.subagents?.length ?? 0) > 0)),
+    withKids: new Set(
+      order.filter(
+        (id) =>
+          (sessions[id]?.subagents?.length ?? 0) > 0 ||
+          (id === fullId && Object.keys(dock?.held ?? {}).length > 0)
+      )
+    ),
     open: familyParent?.id ?? null,
-    reading: selectedKid !== null
+    reading: selectedKid !== null && fullId === null,
+    docked: dock?.layout ?? null
   }
-  const { byId, viewing, emptySlot, contentHeight, familyPanel, childColumn, reader, childRows } =
-    computePlacements(layout, order, area, kidsView)
+  const {
+    byId,
+    viewing,
+    emptySlot,
+    contentHeight,
+    familyPanel,
+    childColumn,
+    reader,
+    dock: dockRects,
+    childRows
+  } = computePlacements(layout, order, area, kidsView)
   const { drag, onGrab, onNudge } = useTileDrag(contentRef, { order, byId, viewing, offsetY })
   const focused = layout.mode === 'full' ? sessions[layout.id] : undefined
   const innerHeight = isGrid ? contentHeight : Math.max(contentHeight, offsetY + area.h)
@@ -176,7 +198,11 @@ export function TileLayer(): React.JSX.Element {
               reader={reader}
               selectedId={focused.id === familyParent?.id ? selectedKid : null}
               offsetY={offsetY}
+              dock={dock ?? undefined}
             />
+          )}
+          {dockRects && focused && dock && (
+            <DockedPanes parent={focused} dock={dock} rects={dockRects} offsetY={offsetY} />
           )}
         </div>
       </div>
