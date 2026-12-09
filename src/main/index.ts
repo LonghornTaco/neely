@@ -77,6 +77,8 @@ let trayHintShown = false
 let updates: Updates | null = null
 /** "Restart to Update" was chosen: install the downloaded version once the sessions are ended. */
 let installAfterQuit = false
+/** How long Restart to Update waits for the updater to quit the app before quitting anyway. */
+const INSTALL_WAIT_MS = 2 * 60_000
 
 /** Brings the window back from the tray, the taskbar or behind other windows. */
 function showWindow(): BrowserWindow | null {
@@ -638,11 +640,15 @@ app.on('before-quit', (e) => {
   void settleWithin(closing, timeoutMs).then((inTime) => {
     if (!inTime) console.error(`shutdown did not finish within ${timeoutMs} ms; quitting`)
     shutdown = 'done'
-    // Restart to Update: the installer runs silently and starts the app again. It quits the app
-    // itself; when it cannot start (the download went missing), the app just quits.
+    // Restart to Update: the updater quits the app itself and starts the new version. On Windows
+    // that is at once (the installer runs silently). On macOS Squirrel.Mac may first have to
+    // prepare the downloaded version, which takes a few seconds: quitting before that would
+    // leave the update uninstalled and the app closed. So the app quits by itself only when the
+    // install fails, or as a last resort when nothing has happened after INSTALL_WAIT_MS.
     if (installAfterQuit) {
+      autoUpdater.once('error', () => app.quit())
+      setTimeout(() => app.quit(), INSTALL_WAIT_MS)
       autoUpdater.quitAndInstall(true, true)
-      setImmediate(() => app.quit())
     } else app.quit()
   })
 })
