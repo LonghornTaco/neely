@@ -14,7 +14,6 @@ import type { Rect } from '../geometry'
 import { STATUS } from '../theme'
 import { useStore } from '../store'
 import { Age } from './Tile'
-import { ContextMeter } from './ContextMeter'
 import { boxStyle, keepFocus, KID_DRAG_TYPE } from './stageBox'
 import { XIcon } from './XIcon'
 
@@ -257,12 +256,7 @@ export function SubagentReader({
             </svg>
             Read-only
           </span>
-          {(model || context) && (
-            <span className="kid-reader-model">
-              {model && <span className="kid-reader-model-name">{model}</span>}
-              <ContextMeter usage={context} />
-            </span>
-          )}
+          {model && <span className="kid-reader-model">{model}</span>}
           {bare && <span className="kid-reader-state">{look.label}</span>}
         </span>
         {(!bare || onClose) && (
