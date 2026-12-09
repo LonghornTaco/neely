@@ -8,7 +8,16 @@ import {
 } from '@shared/layout'
 import { agentToLaunch, DEFAULT_AGENT, isAgentKind, type AgentKind } from '@shared/agents'
 import { addDir, hasDirPath } from '@shared/dirs'
+import {
+  emptyDock,
+  reduceDock,
+  shownKids,
+  type Dock,
+  type DockAction,
+  type PaneLayout
+} from '@shared/dock'
 import { moveTo, placeAt } from '@shared/order'
+import { sameSubagents } from '@shared/subagents'
 import type {
   ConfirmRequest,
   DirEntry,
@@ -42,6 +51,10 @@ interface Store {
   launcherOpen: boolean
   /** The agent the launcher starts; remembered between runs. */
   launchAgent: AgentKind
+  /** The docked subagent panes of each parent session; a missing entry is `emptyDock`. */
+  docks: Record<SessionId, Dock>
+  /** The layout offered for three children; remembered between runs. */
+  dockThree: PaneLayout
   /** The agents found on PATH; null until main has answered. */
   installedAgents: AgentKind[] | null
   settings: Settings
@@ -93,6 +106,9 @@ interface Store {
   pickChild(parent: SessionId, child: string | null): void
   setLauncherOpen(open: boolean): void
   setLaunchAgent(agent: AgentKind): void
+  /** Run a dock action on a parent's dock. */
+  dockAct(parent: SessionId, a: DockAction): void
+  setDockThree(l: PaneLayout): void
   /** Open or close the settings; `tab` opens them on that tab. */
   setSettingsOpen(open: boolean, tab?: SettingsTab): void
   setSettingsTab(tab: SettingsTab): void
@@ -133,6 +149,28 @@ function storedLaunchAgent(): AgentKind {
   }
 }
 
+const DOCK_THREE_KEY = 'neely.dock.three'
+const SETTLE_MS = 1000
+
+/** The layout chosen last time for three children; storage can be unavailable, so this never throws. */
+function storedDockThree(): PaneLayout {
+  try {
+    const v = localStorage.getItem(DOCK_THREE_KEY)
+    return v === 'wideTop' || v === 'quad' ? v : 'wideTop'
+  } catch {
+    return 'wideTop'
+  }
+}
+
+/** One pending settle per parent: arrivals stay highlighted until it fires. */
+const settleTimers = new Map<SessionId, ReturnType<typeof setTimeout>>()
+
+function clearSettle(id: SessionId): void {
+  const t = settleTimers.get(id)
+  if (t !== undefined) clearTimeout(t)
+  settleTimers.delete(id)
+}
+
 function initialArea(): Area {
   return { w: window.innerWidth, h: Math.max(1, window.innerHeight - TITLE_BAR_H - TOOLBAR_H) }
 }
@@ -145,6 +183,8 @@ export const useStore = create<Store>()((set, get) => ({
   dirsLoaded: false,
   launcherOpen: false,
   launchAgent: storedLaunchAgent(),
+  docks: {},
+  dockThree: storedDockThree(),
   installedAgents: null,
   settings: DEFAULT_SETTINGS,
   usage: null,
@@ -170,11 +210,25 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   addSession: (info) => {
-    const isNew = !(info.id in get().sessions)
+    const prev = get().sessions[info.id]
+    const isNew = !prev
     set((s) => ({
       sessions: { ...s.sessions, [info.id]: info },
       order: s.order.includes(info.id) ? s.order : [...s.order, info.id]
     }))
+    if (!sameSubagents(prev?.subagents, info.subagents ?? [])) {
+      get().dockAct(info.id, { type: 'sync', kids: info.subagents ?? [], now: Date.now() })
+      if ((get().docks[info.id] ?? emptyDock).arrivals.length > 0) {
+        clearSettle(info.id)
+        settleTimers.set(
+          info.id,
+          setTimeout(() => {
+            settleTimers.delete(info.id)
+            get().dockAct(info.id, { type: 'settle' })
+          }, SETTLE_MS)
+        )
+      }
+    }
     if (!isNew) return
     const size = paneInnerSize('full', get().area)
     terminals.create(info.id, size)
@@ -184,15 +238,19 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   removeSession: (id) => {
+    clearSettle(id)
     set((s) => {
       const sessions = { ...s.sessions }
       delete sessions[id]
       const natural = { ...s.natural }
       delete natural[id]
+      const docks = { ...s.docks }
+      delete docks[id]
       const gone = s.sessions[id]
       return {
         sessions,
         natural,
+        docks,
         // quitting closes everything: that is not a close to offer undoing
         closed: s.shutdown
           ? null
@@ -244,6 +302,27 @@ export const useStore = create<Store>()((set, get) => ({
     set({ launchAgent: agent })
     try {
       localStorage.setItem(LAUNCH_AGENT_KEY, agent)
+    } catch {
+      // not remembered; the choice still holds for this run
+    }
+  },
+
+  dockAct: (parent, a) => {
+    const before = get().docks[parent]
+    const dock = before ?? emptyDock
+    const count = Math.min(4, shownKids(dock).length)
+    const next = reduceDock(dock, a)
+    if (a.type === 'choose' && count === 3 && (a.layout === 'wideTop' || a.layout === 'quad')) {
+      get().setDockThree(a.layout)
+    }
+    if (next === dock) return
+    set((s) => ({ docks: { ...s.docks, [parent]: next } }))
+  },
+
+  setDockThree: (l) => {
+    set({ dockThree: l })
+    try {
+      localStorage.setItem(DOCK_THREE_KEY, l)
     } catch {
       // not remembered; the choice still holds for this run
     }
