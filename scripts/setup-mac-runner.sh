@@ -53,6 +53,32 @@ for name in APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
     exit 0
   fi
 done
+# Apple must accept them: notarization is the last step of a build, so a wrong value would
+# otherwise show only after ten minutes. Read in a subshell, as the runner reads the file:
+# NAME=value lines, taken literally (quotes would be part of the value).
+if grep -Eq "^APPLE_[A-Z_]+=[\"']" .env; then
+  echo "PROBLEM: a value in $dir/.env starts with a quote. The runner keeps quotes as part of the"
+  echo "value: remove them, save, and run this script again."
+  open -e .env
+  exit 1
+fi
+echo "Checking the Apple ID, app-specific password and Team ID with Apple..."
+if ! (
+  set -a
+  # shellcheck disable=SC1091
+  . ./.env
+  xcrun notarytool history --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+    --team-id "$APPLE_TEAM_ID" > /dev/null
+); then
+  echo
+  echo "PROBLEM: Apple did not accept the settings in $dir/.env (see above)."
+  echo "APPLE_ID is the Apple Account email of the developer account. APPLE_APP_SPECIFIC_PASSWORD"
+  echo "is a password made for this at account.apple.com: Sign-In and Security, App-Specific"
+  echo "Passwords (it looks like abcd-efgh-ijkl-mnop). Fix them, save, and run this script again."
+  open -e .env
+  exit 1
+fi
+echo "Apple accepts them."
 
 # 4. Running in the background, and again after each sign-in, like voicebrain's runner.
 if [ ! -f .service ]; then
