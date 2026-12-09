@@ -41,7 +41,7 @@ import { createPtyFactory, killProcessTree } from './pty'
 import { SessionManager } from './sessionManager'
 import { allowedTranscriptFile, readLatestContext } from './transcript'
 import { realPathInside } from './files'
-import { listSubagents, readSubagentTranscript } from './subagents'
+import { createTranscriptReader, listSubagents } from './subagents'
 import { readShellOutput, readShells, shellOutputRoots } from './shells'
 import { isDevToolsToggle } from './shortcuts'
 import { settleWithin, shutdownTimeoutMs } from './shutdown'
@@ -427,6 +427,7 @@ async function startBackend(): Promise<void> {
     allowedTranscriptFile(p, transcriptRoots)
   const inTranscriptRoots = (file: string): Promise<string | null> =>
     realPathInside(file, transcriptRoots)
+  const readTranscript = createTranscriptReader(inTranscriptRoots)
   const notifier = new Notifier({
     now: () => Date.now(),
     settings: () => loadSettings(dataDir),
@@ -464,7 +465,7 @@ async function startBackend(): Promise<void> {
     },
     readSubagentTranscript: async (p, agentId) => {
       const file = await transcriptFile(p)
-      return file ? readSubagentTranscript(file, agentId, inTranscriptRoots) : []
+      return file ? readTranscript(file, agentId) : []
     },
     readShells: async (p, prev, since) => {
       const file = await transcriptFile(p)

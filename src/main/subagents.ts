@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {
+  createEntryParser,
+  ENTRY_MAX,
   isAgentId,
   parseSubagentEntries,
   subagentDirFor,
@@ -89,6 +91,79 @@ export async function listSubagents(
   return found
     .filter((k): k is SubagentInfo => k !== null)
     .sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
+}
+
+interface CachedTranscript {
+  size: number
+  parser: ReturnType<typeof createEntryParser>
+  entries: TranscriptEntry[]
+  /** Bytes after the last newline: a line that is not finished yet. */
+  rest: Buffer
+}
+
+/**
+ * Reads of the same transcript, over and over, without re-reading it: the cache keeps the entries
+ * and the unfinished last line per file, and each read takes only the bytes added since the last
+ * one. A file that got smaller is read again from its tail. Errors give an empty list and drop
+ * the cache of that file.
+ */
+export function createTranscriptReader(
+  check: FileCheck = asGiven
+): (transcriptPath: string, agentId: string) => Promise<TranscriptEntry[]> {
+  const cache = new Map<string, CachedTranscript>()
+
+  async function start(file: string): Promise<CachedTranscript> {
+    const { buf, size } = await readTail(file, MAX_READ)
+    // A read that did not begin at byte 0 starts in the middle of a line: drop that fragment.
+    const from = size > buf.length ? buf.indexOf(0x0a) + 1 || buf.length : 0
+    return feed(
+      { size, parser: createEntryParser(), entries: [], rest: Buffer.alloc(0) },
+      buf.subarray(from)
+    )
+  }
+
+  function feed(c: CachedTranscript, bytes: Buffer): CachedTranscript {
+    const data = Buffer.concat([c.rest, bytes])
+    const end = data.lastIndexOf(0x0a)
+    const lines = end < 0 ? [] : data.subarray(0, end).toString('utf8').split('\n')
+    c.rest = data.subarray(end + 1)
+    c.entries = [...c.entries, ...c.parser.push(lines)].slice(-ENTRY_MAX)
+    return c
+  }
+
+  async function append(file: string, c: CachedTranscript, size: number): Promise<void> {
+    const handle = await fs.open(file, 'r')
+    try {
+      const buf = Buffer.alloc(size - c.size)
+      await handle.read(buf, 0, buf.length, c.size)
+      feed(c, buf)
+      c.size = size
+    } finally {
+      await handle.close()
+    }
+  }
+
+  return async (transcriptPath, agentId) => {
+    const dir = subagentDirFor(transcriptPath, path.sep)
+    if (!dir || !isAgentId(agentId)) return []
+    let file: string | null = null
+    try {
+      file = await check(path.join(dir, `agent-${agentId}.jsonl`))
+      if (!file) return []
+      const { size } = await fs.stat(file)
+      let c = cache.get(file)
+      if (!c || size < c.size) {
+        c = await start(file)
+        cache.set(file, c)
+      } else if (size > c.size) {
+        await append(file, c, size)
+      }
+      return c.entries
+    } catch {
+      if (file) cache.delete(file)
+      return []
+    }
+  }
 }
 
 /** The read-only view of one subagent's transcript; empty if it cannot or must not be read. */

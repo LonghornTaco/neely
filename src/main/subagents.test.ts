@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { listSubagents, readSubagentTranscript } from './subagents'
+import { createTranscriptReader, listSubagents, readSubagentTranscript } from './subagents'
 
 let root: string
 let transcript: string
@@ -68,5 +68,46 @@ describe('readSubagentTranscript', () => {
     add('a1', {}, [{ type: 'user', message: { content: 'Task one' } }])
     expect(await readSubagentTranscript(transcript, 'nope')).toEqual([])
     expect(await readSubagentTranscript(transcript, '..\\..\\sess')).toEqual([])
+  })
+})
+
+describe('createTranscriptReader', () => {
+  const note = (text: string): string =>
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+  const file = (): string => path.join(dir, 'agent-a1.jsonl')
+  const texts = (entries: { text?: string }[]): (string | undefined)[] => entries.map((e) => e.text)
+
+  it('adds only what was appended', async () => {
+    const read = createTranscriptReader()
+    fs.writeFileSync(file(), note('one') + '\n')
+    expect(texts(await read(transcript, 'a1'))).toEqual(['one'])
+    fs.appendFileSync(file(), note('two') + '\n')
+    expect(texts(await read(transcript, 'a1'))).toEqual(['one', 'two'])
+  })
+
+  it('waits for a line to be finished', async () => {
+    const read = createTranscriptReader()
+    fs.writeFileSync(file(), note('one') + '\n')
+    await read(transcript, 'a1')
+    const half = note('two')
+    fs.appendFileSync(file(), half.slice(0, 20))
+    expect(texts(await read(transcript, 'a1'))).toEqual(['one'])
+    fs.appendFileSync(file(), half.slice(20) + '\n')
+    expect(texts(await read(transcript, 'a1'))).toEqual(['one', 'two'])
+  })
+
+  it('starts over when the file got smaller', async () => {
+    const read = createTranscriptReader()
+    fs.writeFileSync(file(), [note('a'), note('b'), note('c')].join('\n') + '\n')
+    expect(await read(transcript, 'a1')).toHaveLength(3)
+    fs.writeFileSync(file(), note('new') + '\n')
+    expect(texts(await read(transcript, 'a1'))).toEqual(['new'])
+  })
+
+  it('is empty for an unknown or unsafe id', async () => {
+    const read = createTranscriptReader()
+    add('a1', {}, [{ type: 'user', message: { content: 'Task one' } }])
+    expect(await read(transcript, 'nope')).toEqual([])
+    expect(await read(transcript, '..\\..\\sess')).toEqual([])
   })
 })
