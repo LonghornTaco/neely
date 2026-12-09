@@ -91,7 +91,10 @@ jobs:
 
       - run: npm ci
 
-      - run: npm test
+      # Without the *.integration.test.ts files: they start real terminals (node-pty), which
+      # need a console that GitHub's Windows runners do not have (AttachConsole failed). They
+      # run on a developer's machine with npm test.
+      - run: npx vitest run --exclude '**/*.integration.test.ts' --exclude '**/node_modules/**'
 
       - run: npm run build:win
 
