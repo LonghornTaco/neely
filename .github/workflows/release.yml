@@ -1,0 +1,164 @@
+# Builds a release when a version tag (v1.2.3) is pushed, or by hand for a tag that exists:
+#   gh workflow run release.yml -f tag=v1.2.3
+#
+# - Windows: on a GitHub-hosted Windows runner. The installer is not signed, so nothing secret
+#   is needed there.
+# - macOS: on minitaco, a self-hosted runner registered for this repository with the label
+#   neely-release. The Developer ID certificate is in that Mac's keychain and the notarization
+#   settings (APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID) are in the runner's .env
+#   file. Neither is stored on GitHub.
+#
+# Both upload their files to a draft release. Publishing is a separate, deliberate step
+# (publish.yml), because a published release reaches every installed copy.
+#
+# The repository is public and minitaco runs what this workflow says. So it never runs on pull
+# requests, and the repository requires approval before any outside contributor's workflow
+# runs at all.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The version tag to build, for example v1.3.2
+        required: true
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  draft:
+    name: Check the version and make the draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: The tag matches package.json
+        id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::The tag $TAG does not match the version in package.json ($version)."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Make the draft release, or use the one there is
+        run: |
+          state=$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null || echo none)
+          case "$state" in
+            true) echo "The draft $TAG exists: the builds replace its files." ;;
+            false)
+              echo "::error::$TAG is already published. Release a new version instead."
+              exit 1 ;;
+            *)
+              gh release create "$TAG" --draft --verify-tag --title "neely ${TAG#v}" \
+                --notes "Release notes to be written before publishing." ;;
+          esac
+
+  windows:
+    name: Windows installer
+    needs: draft
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: npm ci
+
+      - run: npm test
+
+      - run: npm run build:win
+
+      - name: Upload to the draft
+        run: |
+          v=${{ needs.draft.outputs.version }}
+          gh release upload "$TAG" --clobber \
+            "dist/neely-$v-setup.exe" "dist/neely-$v-setup.exe.blockmap" dist/latest.yml
+
+  mac:
+    name: macOS app (on minitaco)
+    needs: draft
+    runs-on: [self-hosted, macOS, neely-release]
+    timeout-minutes: 60
+    steps:
+      - name: Signing and notarization are set up on this Mac
+        run: |
+          missing=0
+          for name in APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set. Add it to the .env file in the runner's folder, then restart the runner."
+              missing=1
+            fi
+          done
+          if ! security find-identity -v -p codesigning | grep -q "Developer ID Application"; then
+            echo "::error::No Developer ID Application certificate in this Mac's keychain."
+            missing=1
+          fi
+          exit $missing
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      # npm install, not npm ci: the Mac's npm wants lockfile entries (@emnapi) that the
+      # lockfile written on Windows lacks. This is the runner's own copy: nothing to restore.
+      - run: npm install
+
+      - run: npm run build:mac
+
+      - name: Upload to the draft
+        run: |
+          v=${{ needs.draft.outputs.version }}
+          gh release upload "$TAG" --clobber \
+            "dist/neely-$v-arm64.dmg" "dist/neely-$v-arm64.dmg.blockmap" \
+            "dist/neely-$v-arm64-mac.zip" "dist/neely-$v-arm64-mac.zip.blockmap" \
+            dist/latest-mac.yml
+
+  check:
+    name: The draft is complete
+    needs: [draft, windows, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All eight files are there
+        run: |
+          v=${{ needs.draft.outputs.version }}
+          have=$(gh release view "$TAG" --json assets -q '.assets[].name')
+          missing=0
+          for f in "neely-$v-setup.exe" "neely-$v-setup.exe.blockmap" latest.yml \
+                   "neely-$v-arm64.dmg" "neely-$v-arm64.dmg.blockmap" \
+                   "neely-$v-arm64-mac.zip" "neely-$v-arm64-mac.zip.blockmap" latest-mac.yml; do
+            if ! grep -qx "$f" <<< "$have"; then
+              echo "::error::$f is missing from the draft."
+              missing=1
+            fi
+          done
+          [ $missing = 0 ] || exit 1
+          echo "### $TAG is ready to publish" >> "$GITHUB_STEP_SUMMARY"
+          echo "Write the release notes on the draft, then: \`gh workflow run publish.yml -f tag=$TAG\`" >> "$GITHUB_STEP_SUMMARY"

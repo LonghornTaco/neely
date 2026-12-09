@@ -126,8 +126,6 @@ not meant to be handed to other people and does not update itself. To install th
 The packaged app and `npm run dev` share one settings folder and only one copy runs at a time,
 so quit one before starting the other.
 
-`build:win` has not been run or checked for v1; on Windows only the development and `out/`
-builds are tested.
 
 Checks: `npm test` (unit tests, vitest), `npm run typecheck`, `npm run lint`.
 
@@ -192,6 +190,24 @@ Windows: `neely-<version>-setup.exe`, its `.blockmap` and `latest.yml`. For macO
 `neely-<version>-arm64-mac.zip`, its `.blockmap` and `latest-mac.yml` (and the `.dmg`, for people
 to download). The release must not be a draft or a pre-release, and the repository must be
 public.
+
+### Releasing
+
+GitHub Actions builds a release when a version tag is pushed:
+
+1. `npm version <x.y.z> --no-git-tag-version`, commit "chore: version x.y.z", push `main`, then
+   tag `vX.Y.Z` and push the tag.
+2. `.github/workflows/release.yml` makes a draft release and builds into it: the Windows
+   installer on a GitHub-hosted runner, and the signed, notarized Mac app on a self-hosted
+   runner (label `neely-release`) on the maintainer's Mac, where the Developer ID certificate
+   and the notarization settings stay. Run it again for an existing tag with
+   `gh workflow run release.yml -f tag=vX.Y.Z`.
+3. Write the release notes on the draft, then `gh workflow run publish.yml -f tag=vX.Y.Z`. It
+   checks that all eight files and the notes are there, publishes, and moves the Homebrew cask
+   (`LonghornTaco/homebrew-tap`) to the new version.
+
+The workflows never run on pull requests, and the repository asks for approval before an
+outside contributor's workflow runs, because the Mac runner runs what a workflow tells it to.
 
 ## Settings and session restore
 

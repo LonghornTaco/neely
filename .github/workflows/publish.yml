@@ -1,0 +1,83 @@
+# Publishes a draft release that release.yml has built, then moves the Homebrew cask to it:
+#   gh workflow run publish.yml -f tag=v1.2.3
+#
+# Run it by hand once the draft has all its files and its release notes. Publishing is what
+# reaches people: installed copies download the new version from then on.
+#
+# It runs on minitaco (the neely-release runner) for the cask: the push to the
+# LonghornTaco/homebrew-tap repository uses that Mac's own git sign-in, since this workflow's
+# GitHub token can only write to this repository.
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The draft release to publish, for example v1.3.2
+        required: true
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  publish:
+    runs-on: [self-hosted, macOS, neely-release]
+    timeout-minutes: 15
+    steps:
+      - name: The draft is complete and has its notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${TAG#v}
+          if [ "$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null)" != true ]; then
+            echo "::error::$TAG is not a draft: it is published already, or does not exist."
+            exit 1
+          fi
+          if [ "$(gh release view "$TAG" --json body -q '.body | test("to be written before publishing")')" = true ]; then
+            echo "::error::Write the release notes on the draft first."
+            exit 1
+          fi
+          have=$(gh release view "$TAG" --json assets -q '.assets[].name')
+          missing=0
+          for f in "neely-$v-setup.exe" "neely-$v-setup.exe.blockmap" latest.yml \
+                   "neely-$v-arm64.dmg" "neely-$v-arm64.dmg.blockmap" \
+                   "neely-$v-arm64-mac.zip" "neely-$v-arm64-mac.zip.blockmap" latest-mac.yml; do
+            if ! grep -qx "$f" <<< "$have"; then
+              echo "::error::$f is missing from the draft. Run release.yml for $TAG."
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" --draft=false --latest
+
+      # No GH_TOKEN here: the push uses minitaco's own git sign-in, which can write to the tap.
+      - name: Move the Homebrew cask to this version
+        run: |
+          v=${TAG#v}
+          work=$(mktemp -d)
+          curl -fsSL -o "$work/neely.dmg" \
+            "https://github.com/${GH_REPO}/releases/download/$TAG/neely-$v-arm64.dmg"
+          sha=$(shasum -a 256 "$work/neely.dmg" | cut -d' ' -f1)
+          git clone --quiet https://github.com/LonghornTaco/homebrew-tap.git "$work/tap"
+          cask="$work/tap/Casks/neely.rb"
+          sed -i '' -E "s/^  version \".*\"/  version \"$v\"/; s/^  sha256 \".*\"/  sha256 \"$sha\"/" "$cask"
+          grep -q "version \"$v\"" "$cask" && grep -q "sha256 \"$sha\"" "$cask" || {
+            echo "::error::Could not update the version and sha256 lines of Casks/neely.rb."
+            exit 1
+          }
+          git -C "$work/tap" commit --quiet -am "neely $v"
+          git -C "$work/tap" push --quiet
+          echo "### $TAG is published, and the cask is at $v (sha256 $sha)" >> "$GITHUB_STEP_SUMMARY"
+          rm -rf "$work"
