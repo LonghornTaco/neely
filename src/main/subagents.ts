@@ -13,6 +13,8 @@ import { readTail } from './files'
 
 /** At most this much of the end of a subagent transcript is read for the view. */
 const MAX_READ = 4 * 1024 * 1024
+/** The transcript reader remembers this many files; the one read longest ago goes first. */
+const MAX_FILES = 64
 const FILE = /^agent-([A-Za-z0-9_-]{1,64})\.jsonl$/
 
 /**
@@ -93,6 +95,24 @@ export async function listSubagents(
     .sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
 }
 
+/**
+ * The file of one subagent's transcript, or null when it cannot or must not be read: the id must
+ * be a plain agent id and the file must pass `check`.
+ */
+async function agentTranscriptFile(
+  transcriptPath: string,
+  agentId: string,
+  check: FileCheck
+): Promise<string | null> {
+  const dir = subagentDirFor(transcriptPath, path.sep)
+  if (!dir || !isAgentId(agentId)) return null
+  try {
+    return await check(path.join(dir, `agent-${agentId}.jsonl`))
+  } catch {
+    return null
+  }
+}
+
 interface CachedTranscript {
   size: number
   parser: ReturnType<typeof createEntryParser>
@@ -104,16 +124,19 @@ interface CachedTranscript {
 /**
  * Reads of the same transcript, over and over, without re-reading it: the cache keeps the entries
  * and the unfinished last line per file, and each read takes only the bytes added since the last
- * one. A file that got smaller is read again from its tail. Errors give an empty list and drop
- * the cache of that file.
+ * one. A file that got smaller, or grew by more than is read at once, is read again from its
+ * tail. Errors give an empty list and drop the cache of that file. Only the files read last are
+ * remembered. Tests may lower both limits.
  */
 export function createTranscriptReader(
-  check: FileCheck = asGiven
+  check: FileCheck = asGiven,
+  { maxRead = MAX_READ, maxFiles = MAX_FILES }: { maxRead?: number; maxFiles?: number } = {}
 ): (transcriptPath: string, agentId: string) => Promise<TranscriptEntry[]> {
+  // In the order last read, oldest first.
   const cache = new Map<string, CachedTranscript>()
 
   async function start(file: string): Promise<CachedTranscript> {
-    const { buf, size } = await readTail(file, MAX_READ)
+    const { buf, size } = await readTail(file, maxRead)
     // A read that did not begin at byte 0 starts in the middle of a line: drop that fragment.
     const from = size > buf.length ? buf.indexOf(0x0a) + 1 || buf.length : 0
     return feed(
@@ -147,12 +170,14 @@ export function createTranscriptReader(
     try {
       const { size } = await fs.stat(file)
       let c = cache.get(file)
-      if (!c || size < c.size) {
+      cache.delete(file)
+      if (!c || size < c.size || size - c.size > maxRead) {
         c = await start(file)
-        cache.set(file, c)
       } else if (size > c.size) {
         await append(file, c, size)
       }
+      cache.set(file, c)
+      while (cache.size > maxFiles) cache.delete(cache.keys().next().value!)
       return c.entries
     } catch {
       cache.delete(file)
@@ -165,14 +190,7 @@ export function createTranscriptReader(
   const queue = new Map<string, Promise<unknown>>()
 
   return async (transcriptPath, agentId) => {
-    const dir = subagentDirFor(transcriptPath, path.sep)
-    if (!dir || !isAgentId(agentId)) return []
-    let file: string | null
-    try {
-      file = await check(path.join(dir, `agent-${agentId}.jsonl`))
-    } catch {
-      return []
-    }
+    const file = await agentTranscriptFile(transcriptPath, agentId, check)
     if (!file) return []
     const run = (queue.get(file) ?? Promise.resolve()).then(() => read(file))
     queue.set(file, run)
@@ -189,11 +207,9 @@ export async function readSubagentTranscript(
   agentId: string,
   check: FileCheck = asGiven
 ): Promise<TranscriptEntry[]> {
-  const dir = subagentDirFor(transcriptPath, path.sep)
-  if (!dir || !isAgentId(agentId)) return []
+  const file = await agentTranscriptFile(transcriptPath, agentId, check)
+  if (!file) return []
   try {
-    const file = await check(path.join(dir, `agent-${agentId}.jsonl`))
-    if (!file) return []
     const { buf } = await readTail(file, MAX_READ)
     return parseSubagentEntries(buf.toString('utf8').split('\n'))
   } catch {

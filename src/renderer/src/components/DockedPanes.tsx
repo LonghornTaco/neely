@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  filledSlots,
   fitsLayout,
+  MAX_SLOTS,
   offerChoices,
   PANE_LAYOUTS,
   shownKids,
@@ -15,7 +17,6 @@ import { useStore } from '../store'
 import { boxStyle, keepFocus, KID_DRAG_TYPE } from './stageBox'
 import { SubagentReader } from './Subagents'
 
-const MAX_PANES = 4
 const LAYOUT_ORDER: PaneLayout[] = ['single', 'stack', 'wideTop', 'quad']
 
 /**
@@ -70,9 +71,9 @@ function LayoutMenu({
 }): React.JSX.Element {
   const kids = shownKids(dock)
   const total = kids.length
-  const count = Math.min(MAX_PANES, total)
+  const count = Math.min(MAX_SLOTS, total)
   const waiting = waitingIds(dock).length
-  const shown = dock.slots.filter((s) => s !== null).length
+  const shown = filledSlots(dock)
   const fits = fitsLayout(count, three)
   return (
     <div className="dock-menu" role="group" aria-label="Layout">
@@ -155,7 +156,7 @@ function DockBar({
   }
 
   const waiting = waitingIds(dock).length
-  const shown = dock.slots.filter((s) => s !== null).length
+  const shown = filledSlots(dock)
   const choices = dock.offer ? offerChoices(dock, three) : []
   const layout = dock.layout ?? 'single'
 

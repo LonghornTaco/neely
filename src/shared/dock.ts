@@ -43,7 +43,13 @@ export type DockAction =
   | { type: 'close'; id: string }
   | { type: 'touch'; slot: number }
 
-const MAX_SLOTS = 4
+/** The most panes a dock has. */
+export const MAX_SLOTS = 4
+
+/** How many of the dock's slots hold a child. */
+export function filledSlots(d: Dock): number {
+  return d.slots.filter((s) => s !== null).length
+}
 
 function byAge(a: SubagentInfo, b: SubagentInfo): number {
   return a.startedAt - b.startedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)

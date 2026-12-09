@@ -115,6 +115,35 @@ describe('createTranscriptReader', () => {
     expect(texts(await read(transcript, 'a1'))).toEqual(['new'])
   })
 
+  it('starts from the tail when a file grew by more than MAX_READ', async () => {
+    const read = createTranscriptReader(undefined, { maxRead: 200 })
+    fs.writeFileSync(file(), note('one') + '\n')
+    expect(texts(await read(transcript, 'a1'))).toEqual(['one'])
+    const more = Array.from({ length: 10 }, (_, i) => note(`n${i}`))
+    fs.appendFileSync(file(), more.join('\n') + '\n')
+    const got = texts(await read(transcript, 'a1'))
+    expect(got).not.toContain('one')
+    expect(got.at(-1)).toBe('n9')
+    expect(got.length).toBeLessThan(10)
+  })
+
+  it('forgets the least recently read file past the cap', async () => {
+    const read = createTranscriptReader(undefined, { maxFiles: 2 })
+    const at = (id: string): string => path.join(dir, `agent-${id}.jsonl`)
+    fs.writeFileSync(at('a1'), note('one') + '\n')
+    fs.writeFileSync(at('a2'), note('two') + '\n')
+    fs.writeFileSync(at('a3'), note('six') + '\n')
+    await read(transcript, 'a1')
+    await read(transcript, 'a2')
+    await read(transcript, 'a1')
+    await read(transcript, 'a3') // a2 is now the least recently read: it is forgotten
+    // Same size, other text: a remembered file answers from the cache, a forgotten one reads anew.
+    fs.writeFileSync(at('a1'), note('ONE') + '\n')
+    fs.writeFileSync(at('a2'), note('TWO') + '\n')
+    expect(texts(await read(transcript, 'a1'))).toEqual(['one'])
+    expect(texts(await read(transcript, 'a2'))).toEqual(['TWO'])
+  })
+
   it('is empty for an unknown or unsafe id', async () => {
     const read = createTranscriptReader()
     add('a1', {}, [{ type: 'user', message: { content: 'Task one' } }])

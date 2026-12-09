@@ -279,10 +279,10 @@ export function computePlacements(
         // The pane gives up a column for the child tiles, and half of the rest to the reader.
         childColumn = { ...rect, x: rect.x + rect.w - CHILD_COL_W, w: CHILD_COL_W }
         rect.w = Math.max(1, rect.w - CHILD_COL_W - CHILD_COL_GAP)
+        // The pane and the dock or reader share what the column leaves, side by side.
+        const w = Math.max(1, Math.floor((rect.w - READER_GAP) / 2))
+        const x = rect.x + w + READER_GAP
         if (docked) {
-          // The pane and the dock share what the column leaves, side by side.
-          const w = Math.max(1, Math.floor((rect.w - READER_GAP) / 2))
-          const x = rect.x + w + READER_GAP
           const noteY = rect.y + rect.h - DOCK_NOTE_H
           const top = rect.y + DOCK_BAR_H + DOCK_GAP
           dock = {
@@ -292,8 +292,7 @@ export function computePlacements(
           }
           rect.w = w
         } else if (kids.open === layout.id && kids.reading) {
-          const w = Math.max(1, Math.floor((rect.w - READER_GAP) / 2))
-          reader = { ...rect, x: rect.x + w + READER_GAP, w }
+          reader = { ...rect, x, w }
           rect.w = w
         }
       }
