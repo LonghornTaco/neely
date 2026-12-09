@@ -120,15 +120,23 @@ jobs:
             echo "::error::No Developer ID Application certificate in this Mac's keychain."
             missing=1
           fi
-          exit $missing
+          [ $missing = 0 ] || exit 1
+          # A test signature, so a keychain the runner cannot use fails here in seconds, not
+          # halfway through the build.
+          probe=$(mktemp -d)
+          cp /usr/bin/true "$probe/probe"
+          if ! codesign --force --sign "Developer ID Application" "$probe/probe" 2> "$probe/err"; then
+            echo "::error::codesign cannot use the Developer ID key from the runner: $(cat "$probe/err"). On this Mac, run: bash scripts/setup-mac-runner.sh"
+            rm -rf "$probe"
+            exit 1
+          fi
+          rm -rf "$probe"
 
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
 
-      # npm install, not npm ci: the Mac's npm wants lockfile entries (@emnapi) that the
-      # lockfile written on Windows lacks. This is the runner's own copy: nothing to restore.
-      - run: npm install
+      - run: npm ci
 
       - run: npm run build:mac
 

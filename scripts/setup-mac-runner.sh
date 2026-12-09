@@ -55,10 +55,27 @@ for name in APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
 done
 
 # 4. Running in the background, and again after each sign-in, like voicebrain's runner.
-#    Restarted, so it reads .env again.
 if [ ! -f .service ]; then
   ./svc.sh install
 fi
+# The runner's service starts it in a security session of its own, where the login keychain is
+# locked: codesign then fails with errSecInternalComponent. It runs in this user's own session
+# instead, where the keychain is open while the user is signed in.
+plist=$(cat .service)
+if [ "$(plutil -extract SessionCreate raw "$plist" 2> /dev/null)" != false ]; then
+  plutil -replace SessionCreate -bool false "$plist"
+fi
+
+# 5. codesign may use the signing keys without asking in a dialog, which a background job could
+#    not answer. Asks for this Mac's sign-in password once; it is not kept anywhere.
+if [ ! -f .keychain-ready ]; then
+  echo
+  echo "macOS now asks for your Mac sign-in password once, so the builds can sign without a dialog."
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s "$HOME/Library/Keychains/login.keychain-db" > /dev/null
+  touch .keychain-ready
+fi
+
+# Restarted, so it reads .env and the service settings again.
 ./svc.sh stop > /dev/null 2>&1 || true
 ./svc.sh start
 
