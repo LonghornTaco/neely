@@ -89,7 +89,7 @@ function LayoutMenu({
                   ? `${total - n} to column`
                   : n > total
                     ? `${n - total} empty`
-                    : ' '
+                    : `fits ${total}`
           return (
             <button
               key={l}
@@ -245,6 +245,7 @@ function DockSlot({
     >
       {kid ? (
         <SubagentReader
+          key={kid.id}
           parent={parent}
           kid={kid}
           bare

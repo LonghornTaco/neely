@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { emptyDock } from '@shared/dock'
+import { emptyDock, shownKids } from '@shared/dock'
 import { activeId, paneIds, type Layout } from '@shared/layout'
 import type { SessionId, Side } from '@shared/types'
 import { computePlacements, type KidsView } from '../geometry'
@@ -104,9 +104,11 @@ export function TileLayer(): React.JSX.Element {
   const kidsView: KidsView = {
     withKids: new Set(
       order.filter(
+        // the focused session's column follows its dock: finished children in no pane are gone
         (id) =>
-          (sessions[id]?.subagents?.length ?? 0) > 0 ||
-          (id === fullId && Object.keys(dock?.held ?? {}).length > 0)
+          id === fullId && dock
+            ? shownKids(dock).length > 0 || dock.layout !== null
+            : (sessions[id]?.subagents?.length ?? 0) > 0
       )
     ),
     open: familyParent?.id ?? null,
