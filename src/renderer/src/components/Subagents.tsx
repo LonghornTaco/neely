@@ -199,6 +199,7 @@ export function SubagentReader({
   kid,
   hint,
   bare,
+  compactLock,
   onClose
 }: {
   parent: SessionInfo
@@ -210,6 +211,8 @@ export function SubagentReader({
    * is given.
    */
   bare?: boolean
+  /** Show the lock icon alone (title "Read-only"), for a header with little room. */
+  compactLock?: boolean
   /** What the close button does; by default it closes the opened family's transcript. */
   onClose?: () => void
 }): React.JSX.Element {
@@ -241,7 +244,12 @@ export function SubagentReader({
         <span className="kid-reader-title">
           <span className={kid.status === 'working' ? 'kid-dot pulse' : 'kid-dot'} />
           <span className="kid-reader-name">{kid.type}</span>
-          <span className="kid-reader-lock">
+          <span
+            className="kid-reader-lock"
+            title={compactLock ? 'Read-only' : undefined}
+            role={compactLock ? 'img' : undefined}
+            aria-label={compactLock ? 'Read-only' : undefined}
+          >
             <svg
               aria-hidden="true"
               width="12"
@@ -254,7 +262,7 @@ export function SubagentReader({
               <rect x="2" y="5.5" width="8" height="5" rx="1" />
               <path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" />
             </svg>
-            Read-only
+            {!compactLock && 'Read-only'}
           </span>
           {model && <span className="kid-reader-model">{model}</span>}
           {bare && <span className="kid-reader-state">{look.label}</span>}

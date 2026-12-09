@@ -254,6 +254,7 @@ function DockSlot({
           parent={parent}
           kid={kid}
           bare
+          compactLock
           onClose={finished ? () => dockAct(parent.id, { type: 'close', id: kid.id }) : undefined}
         />
       ) : (

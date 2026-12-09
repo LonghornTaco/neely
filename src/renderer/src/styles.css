@@ -1432,6 +1432,8 @@ button:focus-visible {
 }
 
 .kid-reader-name {
+  flex: 0 1 auto; /* shrinks last: after the model, never the lock or the status */
+  min-width: 0;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
