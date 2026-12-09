@@ -10,6 +10,7 @@ import { agentToLaunch, DEFAULT_AGENT, isAgentKind, type AgentKind } from '@shar
 import { addDir, hasDirPath } from '@shared/dirs'
 import {
   emptyDock,
+  newArrivals,
   reduceDock,
   shownKids,
   type Dock,
@@ -217,8 +218,10 @@ export const useStore = create<Store>()((set, get) => ({
       order: s.order.includes(info.id) ? s.order : [...s.order, info.id]
     }))
     if (!sameSubagents(prev?.subagents, info.subagents ?? [])) {
+      const before = get().docks[info.id] ?? emptyDock
       get().dockAct(info.id, { type: 'sync', kids: info.subagents ?? [], now: Date.now() })
-      if ((get().docks[info.id] ?? emptyDock).arrivals.length > 0) {
+      // The wait restarts with each new child only, not when a child already waiting changes.
+      if (newArrivals(before, get().docks[info.id] ?? emptyDock)) {
         clearSettle(info.id)
         settleTimers.set(
           info.id,

@@ -817,7 +817,10 @@ describe('SessionManager', () => {
       try {
         const c2 = setup()
         let running = true
-        const readShells = async (file: string, prev: ShellTail | undefined): Promise<ShellTail> => ({
+        const readShells = async (
+          file: string,
+          prev: ShellTail | undefined
+        ): Promise<ShellTail> => ({
           file,
           offset: (prev?.offset ?? 0) + 1,
           carry: Buffer.alloc(0),
@@ -828,9 +831,9 @@ describe('SessionManager', () => {
             waiting: new Set()
           }
         })
-        const readShellOutput = vi.fn(async (_s: ShellRecord) => [
-          { kind: 'out' as const, text: 'ok' }
-        ])
+        const readShellOutput = vi.fn<(s: ShellRecord) => Promise<{ kind: 'out'; text: string }[]>>(
+          async () => [{ kind: 'out', text: 'ok' }]
+        )
         const m = new SessionManager({
           ...c2.deps,
           listSubagents: async () => [],

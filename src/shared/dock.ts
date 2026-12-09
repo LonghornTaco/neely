@@ -51,6 +51,12 @@ export function filledSlots(d: Dock): number {
   return d.slots.filter((s) => s !== null).length
 }
 
+/** `next` has an arrival `prev` did not: the settle wait starts again. */
+export function newArrivals(prev: Dock, next: Dock): boolean {
+  const had = new Set(prev.arrivals)
+  return next.arrivals.some((id) => !had.has(id))
+}
+
 function byAge(a: SubagentInfo, b: SubagentInfo): number {
   return a.startedAt - b.startedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }

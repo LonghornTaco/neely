@@ -3,6 +3,7 @@ import type { SubagentInfo } from './subagents'
 import {
   emptyDock,
   fitsLayout,
+  newArrivals,
   offerChoices,
   reduceDock,
   shownKids,
@@ -213,5 +214,25 @@ describe('dock reducer', () => {
     expect(reduceDock(d, { type: 'sync', kids: ids(1), now: 999 })).toBe(d)
     expect(reduceDock(d, { type: 'settle' })).toBe(d)
     expect(reduceDock(d, { type: 'touch', slot: 0 })).toBe(d)
+  })
+})
+
+describe('newArrivals', () => {
+  it('is true only when a sync added an arrival id', () => {
+    const one = synced(1)
+    expect(newArrivals(emptyDock, one)).toBe(true)
+    const two = reduceDock(one, { type: 'sync', kids: ids(2), now: 100 })
+    expect(newArrivals(one, two)).toBe(true)
+    // a status-only change: same arrivals, nothing new
+    const desc = reduceDock(two, {
+      type: 'sync',
+      kids: ids(2).map((k) => ({ ...k, description: 'busy' })),
+      now: 100
+    })
+    expect(desc.arrivals).toEqual(two.arrivals)
+    expect(newArrivals(two, desc)).toBe(false)
+    // one left: fewer arrivals, nothing new
+    const less = reduceDock(two, { type: 'sync', kids: ids(1), now: 100 })
+    expect(newArrivals(two, less)).toBe(false)
   })
 })
