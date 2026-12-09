@@ -1,0 +1,17 @@
+#!/bin/sh
+# The `neely` command on macOS and Linux: runs cli.js (next to this script) on the app's own
+# executable in Node mode. Homebrew links this script into its bin folder, so the link is
+# followed back to the app first.
+f="$0"
+while [ -L "$f" ]; do
+  t="$(readlink "$f")"
+  case "$t" in
+    /*) f="$t" ;;
+    *) f="$(dirname "$f")/$t" ;;
+  esac
+done
+dir="$(cd "$(dirname "$f")" && pwd -P)"
+# macOS: neely.app/Contents/Resources/cli -> Contents/MacOS/neely; Linux: resources/cli -> neely
+exe="$dir/../../MacOS/neely"
+[ -x "$exe" ] || exe="$dir/../../neely"
+ELECTRON_RUN_AS_NODE=1 exec "$exe" "$dir/cli.js" "$@"

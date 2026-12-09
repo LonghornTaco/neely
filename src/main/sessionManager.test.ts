@@ -20,14 +20,14 @@ import type { SubagentInfo } from '@shared/subagents'
 class FakePty implements PtyLike {
   pid = 4242
   dataCb: (d: string) => void = () => {}
-  exitCb: () => void = () => {}
+  exitCb: (exitCode?: number) => void = () => {}
   written: string[] = []
   resized: [number, number][] = []
   killed = false
   onData(cb: (d: string) => void) {
     this.dataCb = cb
   }
-  onExit(cb: () => void) {
+  onExit(cb: (exitCode?: number) => void) {
     this.exitCb = cb
   }
   write(d: string) {
@@ -193,9 +193,19 @@ describe('SessionManager', () => {
     expect(c.updates).toHaveLength(0)
   })
 
-  it('pty exit marks ended: true and keeps the session in list()', () => {
+  it('an agent that quits normally closes its session, which can then be reopened', async () => {
+    const info = c.m.launch(dir, 'new', 80, 24)
+    c.ptys[0].exitCb(0)
+    expect(c.m.list()).toHaveLength(0)
+    expect(c.deps.emitRemoved).toHaveBeenCalledWith(info.id)
+    expect(c.deps.killTree).not.toHaveBeenCalled()
+    expect(c.ptys[0].written).toEqual([])
+    expect(await c.m.reopen(info.id, 80, 24)).toMatchObject({ dirPath: dir.path })
+  })
+
+  it('pty exit with an error marks ended: true and keeps the session in list()', () => {
     c.m.launch(dir, 'new', 80, 24)
-    c.ptys[0].exitCb()
+    c.ptys[0].exitCb(1)
     expect(c.m.list()).toHaveLength(1)
     expect(c.m.list()[0]).toMatchObject({ ended: true, status: 'idle' })
     expect(c.updates.at(-1)).toMatchObject({ ended: true, status: 'idle' })

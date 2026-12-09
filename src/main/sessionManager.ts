@@ -22,7 +22,8 @@ import { sessionSecret } from './sessionSecret'
 export interface PtyLike {
   pid: number
   onData(cb: (d: string) => void): void
-  onExit(cb: () => void): void
+  /** `exitCode` is that of the shell, which is the agent's: the agent is the last thing it runs. */
+  onExit(cb: (exitCode?: number) => void): void
   write(d: string): void
   resize(cols: number, rows: number): void
   kill(): void
@@ -219,10 +220,17 @@ export class SessionManager {
       d.emitData(id, data)
       this.apply(session, { type: 'output', at: d.now() })
     })
-    pty.onExit(() => {
+    pty.onExit((exitCode) => {
       session.gone = true
       session.onGone?.()
       if (this.sessions.get(id) !== session || session.info.ended) return
+      // The agent quit (/exit): the session closes, as if closed in the app, and can be reopened
+      // the same way. One that failed stays on screen as ended, so its last words can be read.
+      if (exitCode === 0) {
+        session.info = { ...session.info, ended: true }
+        void this.close(id)
+        return
+      }
       session.info = {
         ...session.info,
         ended: true,

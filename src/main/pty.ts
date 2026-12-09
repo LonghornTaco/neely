@@ -17,7 +17,7 @@ export const createPtyFactory = (): PtyFactory => (file, args, opts) => {
       p.onData(cb)
     },
     onExit: (cb) => {
-      p.onExit(() => cb())
+      p.onExit(({ exitCode }) => cb(exitCode))
     },
     write: (d) => p.write(d),
     resize: (c, r) => p.resize(c, r),
@@ -68,6 +68,8 @@ function killPosixTree(pid: number): Promise<void> {
   })
 }
 
+const TASKKILL_NOT_FOUND = 128
+
 /** Kill a process and all of its descendants. */
 export function killProcessTree(
   pid: number,
@@ -77,7 +79,9 @@ export function killProcessTree(
   return new Promise((resolve, reject) => {
     // windowsHide: the packaged app has no console, so taskkill would flash one of its own
     execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, (err) =>
-      err ? reject(err) : resolve()
+      // 128: no such process. The shell exits with its agent, which may have quit a moment
+      // before (asked to exit on close): nothing is left to kill.
+      err && err.code !== TASKKILL_NOT_FOUND ? reject(err) : resolve()
     )
   })
 }

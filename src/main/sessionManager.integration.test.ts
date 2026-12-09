@@ -22,44 +22,55 @@ function pidAlive(pid: number): boolean {
   return out.includes(`"${pid}"`)
 }
 
-const adapter: AgentAdapter = {
+/** An agent that prints a line, then runs for `seconds` (none: quits at once). */
+const adapter = (seconds?: number): AgentAdapter => ({
   id: 'claude',
   label: 'Fake',
   reportsStatus: false,
   prepare: () => {},
-  // means the same in PowerShell and in a POSIX shell
-  command: () => 'echo am-ok',
+  // echo means the same in PowerShell and in a POSIX shell
+  command: () =>
+    seconds === undefined
+      ? 'echo am-ok'
+      : `echo am-ok; ${process.platform === 'win32' ? 'Start-Sleep' : 'sleep'} ${seconds}`,
   transcriptRoots: () => [],
   latestContext: () => null
+})
+
+function managerWith(
+  agent: AgentAdapter,
+  pids: number[],
+  removed: string[],
+  onData: (d: string) => void
+): SessionManager {
+  const realFactory = createPtyFactory()
+  return new SessionManager({
+    ptyFactory: (...a) => {
+      const p = realFactory(...a)
+      pids.push(p.pid)
+      return p
+    },
+    shell: resolveShell((exe) => existsOnPath(exe, process.env.PATH)),
+    adapters: [agent],
+    wait: async () => {},
+    secret: 's',
+    baseEnv: definedEnv(process.env),
+    now: () => Date.now(),
+    dirExists: () => true,
+    fileExists: () => true,
+    killTree: killProcessTree,
+    emitData: (_id, d) => onData(d),
+    emitUpdated: () => {},
+    emitRemoved: (id) => removed.push(id)
+  })
 }
 
 describe('SessionManager with real node-pty', () => {
   it('streams shell output, then kills the shell process on close', async () => {
     let data = ''
     const removed: string[] = []
-    const realFactory = createPtyFactory()
     const pids: number[] = []
-    const manager = new SessionManager({
-      ptyFactory: (...a) => {
-        const p = realFactory(...a)
-        pids.push(p.pid)
-        return p
-      },
-      shell: resolveShell((exe) => existsOnPath(exe, process.env.PATH)),
-      adapters: [adapter],
-      wait: async () => {},
-      secret: 's',
-      baseEnv: definedEnv(process.env),
-      now: () => Date.now(),
-      dirExists: () => true,
-      fileExists: () => true,
-      killTree: killProcessTree,
-      emitData: (_id, d) => {
-        data += d
-      },
-      emitUpdated: () => {},
-      emitRemoved: (id) => removed.push(id)
-    })
+    const manager = managerWith(adapter(30), pids, removed, (d) => (data += d))
 
     const info = manager.launch({ id: 'd', name: 'tmp', path: process.cwd() }, 'new', 100, 30)
     const deadline = Date.now() + 20000
@@ -67,7 +78,7 @@ describe('SessionManager with real node-pty', () => {
       await new Promise((r) => setTimeout(r, 100))
     expect(data).toContain('am-ok')
 
-    // The shell stays open after the command, so the pid is still running.
+    // The agent is still running, so the shell is too.
     const pid = pids[0]
     expect(pidAlive(pid)).toBe(true)
 
@@ -76,5 +87,16 @@ describe('SessionManager with real node-pty', () => {
     expect(manager.list()).toEqual([])
     await new Promise((r) => setTimeout(r, 500))
     expect(pidAlive(pid)).toBe(false)
+  }, 40000)
+
+  it('closes the session when the agent quits by itself', async () => {
+    const removed: string[] = []
+    const manager = managerWith(adapter(), [], removed, () => {})
+    const info = manager.launch({ id: 'd', name: 'tmp', path: process.cwd() }, 'new', 100, 30)
+    const deadline = Date.now() + 20000
+    while (removed.length === 0 && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 100))
+    expect(removed).toEqual([info.id])
+    expect(manager.list()).toEqual([])
   }, 40000)
 })
