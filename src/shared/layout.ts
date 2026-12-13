@@ -37,6 +37,27 @@ export function activeId(l: Layout): SessionId | null {
   return null;
 }
 
+/**
+ * The session a step forward (1) or back (-1) through `order` leads to from the one being
+ * viewed, going round at the ends, like the next and previous tab. In a split it is for the
+ * active pane, so the session in the other pane is passed over. Null in the grid, and when
+ * there is no other session to go to.
+ */
+export function cycleTarget(l: Layout, order: SessionId[], step: 1 | -1): SessionId | null {
+  const from = targetId(l);
+  if (from === null) return null;
+  const shown = paneIds(l);
+  const n = order.length;
+  const at = order.indexOf(from);
+  // A viewed session that is not in the order stands just outside the end the step leaves from.
+  const start = at >= 0 ? at : step === 1 ? -1 : n;
+  for (let i = 1; i <= n; i++) {
+    const id = order[(((start + step * i) % n) + n) % n];
+    if (!shown.includes(id)) return id;
+  }
+  return null;
+}
+
 export function reduceLayout(l: Layout, a: LayoutAction): Layout {
   switch (a.type) {
     case 'back':

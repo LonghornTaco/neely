@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decideKey } from './keys'
+import { decideKey, sessionCycleStep } from './keys'
 
 type Mods = Partial<Record<'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey', boolean>>
 const ev = (type: string, key: string, m: Mods = {}) => ({
@@ -10,6 +10,21 @@ const ev = (type: string, key: string, m: Mods = {}) => ({
   altKey: false,
   metaKey: false,
   ...m
+})
+
+describe('sessionCycleStep', () => {
+  it('is forward for Ctrl+Tab and back for Ctrl+Shift+Tab', () => {
+    expect(sessionCycleStep(ev('keydown', 'Tab', { ctrlKey: true }))).toBe(1)
+    expect(sessionCycleStep(ev('keydown', 'Tab', { ctrlKey: true, shiftKey: true }))).toBe(-1)
+  })
+  it('leaves every other key alone, Shift+Tab included: that one is the agent\'s', () => {
+    expect(sessionCycleStep(ev('keydown', 'Tab'))).toBeNull()
+    expect(sessionCycleStep(ev('keydown', 'Tab', { shiftKey: true }))).toBeNull()
+    expect(sessionCycleStep(ev('keyup', 'Tab', { ctrlKey: true }))).toBeNull()
+    expect(sessionCycleStep(ev('keydown', 'Tab', { ctrlKey: true, altKey: true }))).toBeNull()
+    expect(sessionCycleStep(ev('keydown', 'Tab', { ctrlKey: true, metaKey: true }))).toBeNull()
+    expect(sessionCycleStep(ev('keydown', 'a', { ctrlKey: true }))).toBeNull()
+  })
 })
 
 describe('decideKey', () => {

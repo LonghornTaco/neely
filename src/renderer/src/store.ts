@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import {
   activeId,
+  cycleTarget,
   initialLayout,
   reduceLayout,
   type Layout,
@@ -34,6 +35,7 @@ import type {
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings'
 import type { AccountUsage } from '@shared/usage'
 import { colsRowsFor, terminals } from './terminal/registry'
+import { sessionCycleStep } from './terminal/keys'
 import { paneInnerSize, TITLE_BAR_H, TOOLBAR_H, type Area } from './geometry'
 import { singleFlight } from './singleFlight'
 
@@ -534,7 +536,21 @@ export function initStore(): () => void {
       openRequested()
     })
   void useStore.getState().loadDirs()
+  // Ctrl+Tab and Ctrl+Shift+Tab step through the sessions like tabs. The key is taken before
+  // the terminal sees it, and left alone while a dialog has the keyboard.
+  const onCycleKey = (e: KeyboardEvent): void => {
+    const step = sessionCycleStep(e)
+    if (step === null) return
+    const s = useStore.getState()
+    if (s.confirm || s.shutdown || s.settingsOpen || s.launcherOpen) return
+    e.preventDefault()
+    e.stopPropagation()
+    const id = cycleTarget(s.layout, s.order, step)
+    if (id) s.dispatchLayout({ type: 'pick', id })
+  }
+  window.addEventListener('keydown', onCycleKey, true)
   return () => {
+    window.removeEventListener('keydown', onCycleKey, true)
     offUpdated()
     offRemoved()
     offConfirm()

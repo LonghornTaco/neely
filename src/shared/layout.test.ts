@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { reduceLayout, initialLayout, paneIds, targetId, activeId, type Layout } from './layout';
+import {
+  reduceLayout,
+  initialLayout,
+  paneIds,
+  targetId,
+  activeId,
+  cycleTarget,
+  type Layout
+} from './layout';
 import type { SessionId, Side } from './types';
 
 const [a, b, c] = ['a', 'b', 'c'];
@@ -64,6 +72,35 @@ describe('reduceLayout', () => {
   });
   it('activate on full unchanged', () =>
     expect(reduceLayout(full(a), { type: 'activate', side: 'left' })).toEqual(full(a)));
+});
+
+describe('cycleTarget', () => {
+  const order = [a, b, c];
+  it('is the next or previous session in tile order, going round at the ends', () => {
+    expect(cycleTarget(full(a), order, 1)).toBe(b);
+    expect(cycleTarget(full(c), order, 1)).toBe(a);
+    expect(cycleTarget(full(a), order, -1)).toBe(c);
+    expect(cycleTarget(full(b), order, -1)).toBe(a);
+  });
+  it('is null in the grid and when there is no other session', () => {
+    expect(cycleTarget(g, order, 1)).toBeNull();
+    expect(cycleTarget(full(a), [a], 1)).toBeNull();
+    expect(cycleTarget(full(a), [], 1)).toBeNull();
+  });
+  it('in a split, passes over the session in the other pane', () => {
+    expect(cycleTarget(split(a, b, 'left'), order, 1)).toBe(c);
+    expect(cycleTarget(split(a, b, 'right'), order, 1)).toBe(c);
+    expect(cycleTarget(split(a, c, 'left'), order, -1)).toBe(b);
+    expect(cycleTarget(split(a, b, 'left'), [a, b], 1)).toBeNull();
+  });
+  it('fills an empty active pane, counting from the session beside it', () => {
+    expect(cycleTarget(split(a, null, 'right'), order, 1)).toBe(b);
+    expect(cycleTarget(split(a, null, 'right'), order, -1)).toBe(c);
+  });
+  it('starts at the nearer end when the viewed session is not in the order', () => {
+    expect(cycleTarget(full('x'), order, 1)).toBe(a);
+    expect(cycleTarget(full('x'), order, -1)).toBe(c);
+  });
 });
 
 describe('helpers', () => {

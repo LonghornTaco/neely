@@ -284,6 +284,12 @@ color no status uses, and keeps the session's status ring without the glow. In s
 two slots say "Left pane" and "Right pane"; the active pane's bar is white, and clicking the
 other one makes it the active pane.
 
+Ctrl+Tab goes to the next session in the strip and Ctrl+Shift+Tab to the previous one, going
+round at the ends, like tabs in a browser (Ctrl on macOS too). In split view the active pane
+changes, and the session in the other pane is passed over. The keys do nothing in the grid or
+while a dialog is open, and they never reach the terminal. Shift+Tab alone stays with the
+agent: Claude Code uses it to change modes. See `cycleTarget` in `src/shared/layout.ts`.
+
 Because the viewed session keeps its slot, picking another session moves no tile: each one stays
 where it was. A viewed slot has no close button; the viewed session is closed from the header.
 See `ViewingTile.tsx` and `computePlacements` in `src/renderer/src/geometry.ts`.
