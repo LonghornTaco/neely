@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -10,6 +11,7 @@ import {
   readUserStatusLine,
   type StatusLine
 } from './claude'
+import { POWERSHELL } from '../dialect'
 import { SECRET_HEADER, SESSION_HEADER } from './types'
 
 type Handler = {
@@ -29,6 +31,28 @@ function mkTmp(prefix: string): string {
 }
 afterEach(() => {
   while (tmp.length) fs.rmSync(tmp.pop()!, { recursive: true, force: true })
+})
+
+// Runs in the Windows release build: the hook's sign-in report, in the shell the hook names.
+describe.skipIf(process.platform !== 'win32')('the sign-in report in a real PowerShell', () => {
+  it('names an override that is set and a home folder that is not the given one', () => {
+    const home = "C:\\Users\\O'Neil \u2019x"
+    const text = `Write-Output "stored${POWERSHELL.whenSet('CLAUDE_CONFIG_DIR', 'd')}${POWERSHELL.whenNot('USERPROFILE', home, 'h')}"`
+    const run = (env: Record<string, string>): string => {
+      const all: NodeJS.ProcessEnv = { ...process.env, ...env }
+      if (!('CLAUDE_CONFIG_DIR' in env)) delete all.CLAUDE_CONFIG_DIR
+      // encoded, so that nothing between here and PowerShell reads the quotes its own way
+      const encoded = Buffer.from(text, 'utf16le').toString('base64')
+      return execFileSync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+        { env: all, encoding: 'utf8' }
+      ).trim()
+    }
+    expect(run({ USERPROFILE: home })).toBe('stored')
+    expect(run({ USERPROFILE: 'C:\\Users\\other' })).toBe('storedh')
+    expect(run({ USERPROFILE: home, CLAUDE_CONFIG_DIR: 'C:\\c' })).toBe('storedd')
+  })
 })
 
 describe('buildHookSettings', () => {

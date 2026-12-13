@@ -537,14 +537,18 @@ export function initStore(): () => void {
     })
   void useStore.getState().loadDirs()
   // Ctrl+Tab and Ctrl+Shift+Tab step through the sessions like tabs. The key is taken before
-  // the terminal sees it, and left alone while a dialog has the keyboard.
+  // the terminal sees it. While a dialog is open nothing is stepped and the key is the
+  // dialog's, unless the keyboard has wandered into a terminal: the agent never gets it.
   const onCycleKey = (e: KeyboardEvent): void => {
     const step = sessionCycleStep(e)
     if (step === null) return
     const s = useStore.getState()
-    if (s.confirm || s.shutdown || s.settingsOpen || s.launcherOpen) return
+    const dialog = !!(s.confirm || s.shutdown || s.settingsOpen || s.launcherOpen)
+    const inTerminal = e.target instanceof Element && e.target.closest('.xterm') !== null
+    if (dialog && !inTerminal) return
     e.preventDefault()
     e.stopPropagation()
+    if (dialog) return
     const id = cycleTarget(s.layout, s.order, step)
     if (id) s.dispatchLayout({ type: 'pick', id })
   }

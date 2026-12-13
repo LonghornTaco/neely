@@ -281,7 +281,8 @@ export function DockedPanes({
 }): React.JSX.Element {
   return (
     <>
-      <DockBar parent={parent} dock={dock} rect={rects.bar} offsetY={offsetY} />
+      {/* keyed by the session, so a layout menu left open does not carry over to the next one */}
+      <DockBar key={parent.id} parent={parent} dock={dock} rect={rects.bar} offsetY={offsetY} />
       {rects.panes.map((rect, slot) => (
         <DockSlot
           key={slot}
