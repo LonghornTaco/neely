@@ -1,6 +1,9 @@
-/** Quote a string as a PowerShell single-quoted literal. */
+/**
+ * Quote a string as a PowerShell single-quoted literal. PowerShell also takes the typographic
+ * single quotes for string delimiters, so they are doubled like the plain one.
+ */
 export function psQuote(s: string): string {
-  return `'${s.replace(/'/g, "''")}'`
+  return `'${s.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')}'`
 }
 
 // Target is Claude's prompt input, not a shell: only whitespace triggers double quotes.

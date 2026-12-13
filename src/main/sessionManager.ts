@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto'
+import type { AgentKind } from '@shared/agents'
 import type { ContextUsage, StatusReport } from '@shared/context'
 import type { ShellTail } from './shells'
 import { sameGit, type GitInfo } from '@shared/git'
@@ -659,6 +660,11 @@ export class SessionManager {
 
   hasBusy(): boolean {
     return [...this.sessions.keys()].some((id) => this.isBusy(id))
+  }
+
+  /** Whether this is a session of the given agent that has not ended. */
+  runs(id: SessionId, agent: AgentKind): boolean {
+    return this.live(id)?.adapter.id === agent
   }
 
   private live(id: SessionId): Session | undefined {

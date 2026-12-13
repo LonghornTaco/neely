@@ -204,7 +204,51 @@ describe('status line relay', () => {
     expect(onUsage).not.toHaveBeenCalled()
     // the limits are read even when the context figures are missing
     await post({ rate_limits: { seven_day: { used_percentage: 5, resets_at: 1738857600 } } })
-    expect(onUsage).toHaveBeenCalledWith({ sevenDay: { percent: 5, resetsAt: 1738857600000 } })
+    expect(onUsage).toHaveBeenCalledWith(
+      { sevenDay: { percent: 5, resetsAt: 1738857600000 } },
+      false,
+      's1'
+    )
+  })
+
+  it('says whether the reporting session started with the stored sign-in', async () => {
+    const onUsage = vi.fn()
+    const s = await startHookServer({ secret: SECRET, onEvent: vi.fn(), onUsage })
+    closer = s.close
+    const limits = { rate_limits: { seven_day: { used_percentage: 5, resets_at: 1738857600 } } }
+    const start = (signIn?: string, session = good): Promise<unknown> =>
+      req(s.port, 'POST', '/hook/SessionStart', {
+        ...session,
+        ...(signIn === undefined ? {} : { 'X-Neely-Sign-In': signIn })
+      })
+    const stored = async (session = good): Promise<boolean> => {
+      onUsage.mockClear()
+      await req(s.port, 'POST', '/status', session, Buffer.from(JSON.stringify(limits)))
+      return onUsage.mock.calls[0][1]
+    }
+    const other = { 'X-Neely-Secret': sessionSecret(SECRET, 's2'), 'X-Neely-Session': 's2' }
+
+    await start('stored')
+    expect(await stored()).toBe(true)
+    // one session does not speak for another
+    expect(await stored(other)).toBe(false)
+    // a restart that names an override, or names nothing, takes it back
+    await start('storedo')
+    expect(await stored()).toBe(false)
+    await start('stored')
+    await start()
+    expect(await stored()).toBe(false)
+    // and so does the end of the session
+    await start('stored')
+    await req(s.port, 'POST', '/hook/SessionEnd', good)
+    expect(await stored()).toBe(false)
+    // only a session that proves itself is heard
+    await req(s.port, 'POST', '/hook/SessionStart', {
+      'X-Neely-Session': 's1',
+      'X-Neely-Secret': 'wrong',
+      'X-Neely-Sign-In': 'stored'
+    })
+    expect(await stored()).toBe(false)
   })
 
   it('needs the secret', async () => {

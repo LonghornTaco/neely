@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -25,16 +26,30 @@ describe('dialectFor', () => {
   })
 })
 
+describe.skipIf(process.platform === 'win32')('the sign-in report in a real sh', () => {
+  it('names an override that is set and a home folder that is not the given one', () => {
+    const home = '/Users/o\'neil "x"'
+    const text = `printf %s "stored${POSIX.whenSet('CLAUDE_CONFIG_DIR', 'd')}${POSIX.whenNot('HOME', home, 'h')}"`
+    const run = (env: Record<string, string>): string =>
+      execFileSync('/bin/sh', ['-c', text], { env, encoding: 'utf8' })
+    expect(run({ HOME: home })).toBe('stored')
+    expect(run({ HOME: '/elsewhere' })).toBe('storedh')
+    expect(run({})).toBe('storedh')
+    expect(run({ HOME: home, CLAUDE_CONFIG_DIR: '/c' })).toBe('storedd')
+    expect(run({ HOME: home, CLAUDE_CONFIG_DIR: '' })).toBe('stored')
+  })
+})
+
 describe('Claude adapter in a POSIX shell', () => {
   it('writes the SessionStart hook for sh, with no shell named', () => {
-    const group = buildHookSettings(4321, {}, POSIX).hooks.SessionStart[0] as {
+    const group = buildHookSettings(4321, {}, POSIX, "/Users/o'neil").hooks.SessionStart[0] as {
       hooks: Record<string, unknown>[]
     }
     expect(group.hooks[0]).toEqual({
       type: 'command',
       timeout: 5,
       command:
-        'curl -s -m 3 -o /dev/null -X POST -H "X-Neely-Session: $NEELY_SESSION" -H "X-Neely-Secret: $NEELY_SECRET" -H "Content-Type: application/json" --data-binary \'@-\' http://127.0.0.1:4321/hook/SessionStart'
+        'curl -s -m 3 -o /dev/null -X POST -H "X-Neely-Session: $NEELY_SESSION" -H "X-Neely-Secret: $NEELY_SECRET" -H "X-Neely-Sign-In: stored${CLAUDE_CONFIG_DIR:+d}${CLAUDE_CODE_OAUTH_TOKEN:+o}${CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR:+f}${ANTHROPIC_AUTH_TOKEN:+a}${ANTHROPIC_API_KEY:+k}${CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR:+p}${ANTHROPIC_BASE_URL:+u}${CLAUDE_CODE_USE_BEDROCK:+b}${CLAUDE_CODE_USE_VERTEX:+v}${CLAUDE_CODE_USE_FOUNDRY:+y}${CLAUDE_CODE_SUBPROCESS_ENV_SCRUB:+s}$([ "$HOME" = \'/Users/o\'\\\'\'neil\' ] || echo h)" -H "Content-Type: application/json" --data-binary \'@-\' http://127.0.0.1:4321/hook/SessionStart'
     })
   })
 

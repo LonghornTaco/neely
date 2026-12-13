@@ -2,7 +2,13 @@ import http from 'http'
 import type { AddressInfo } from 'net'
 import { extractTranscriptPath, parseStatusLine, type StatusReport } from '@shared/context'
 import { parseRateLimits, type AccountUsage } from '@shared/usage'
-import { SECRET_HEADER, SESSION_HEADER, STATUS_ROUTE } from './adapters/types'
+import {
+  SECRET_HEADER,
+  SESSION_HEADER,
+  SIGN_IN_HEADER,
+  STATUS_ROUTE,
+  STORED_SIGN_IN
+} from './adapters/types'
 import { secretMatches, sessionSecret } from './sessionSecret'
 
 /**
@@ -44,10 +50,17 @@ export function startHookServer(opts: {
    * sender can pipe it on to the status line command the user configured.
    */
   onStatus?(sessionId: string, report: StatusReport): void
-  /** A status line input carried the account's rate limits. */
-  onUsage?(usage: AccountUsage): void
+  /**
+   * A status line input carried the account's rate limits. `storedSignIn` is true when the
+   * session said at its start that it signs in with what Claude Code stored in the default
+   * place (see SIGN_IN_HEADER), false when it said otherwise or has not said. The id is only
+   * proven to be one the app gave out: whether that session still runs is for the caller to tell.
+   */
+  onUsage?(usage: AccountUsage, storedSignIn: boolean, sessionId: string): void
 }): Promise<{ port: number; address: string; close(): Promise<void> }> {
   if (!opts.secret) return Promise.reject(new Error('startHookServer requires a non-empty secret'))
+  /** The sessions whose latest start reported the stored sign-in. */
+  const storedSignIn = new Set<string>()
   const server = http.createServer((req, res) => {
     const reply = (status: number, body = ''): void => {
       res.writeHead(status, { 'Content-Type': 'application/json' })
@@ -83,7 +96,7 @@ export function startHookServer(opts: {
           const report = parseStatusLine(input)
           if (report) opts.onStatus?.(sessionId, report)
           const usage = parseRateLimits(input)
-          if (usage) opts.onUsage?.(usage)
+          if (usage) opts.onUsage?.(usage, storedSignIn.has(sessionId), sessionId)
         } catch (err) {
           console.error('hook onStatus handler threw', err)
         }
@@ -93,6 +106,10 @@ export function startHookServer(opts: {
     }
 
     const event: HookEvent = { sessionId, name: parts[1] }
+    if (event.name === 'SessionStart' && header(req, SIGN_IN_HEADER) === STORED_SIGN_IN)
+      storedSignIn.add(sessionId)
+    else if (event.name === 'SessionStart' || event.name === 'SessionEnd')
+      storedSignIn.delete(sessionId)
     if (parts[2]) event.notificationType = parts[2]
     req.on('end', () => {
       const transcriptPath = extractTranscriptPath(bodyStart)

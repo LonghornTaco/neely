@@ -1783,13 +1783,23 @@ button:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
-/* Claude account usage, beside the settings button. */
+.toolbar-right > button {
+  flex: none;
+}
+
+/*
+ * Claude account usage, beside the settings button. When the toolbar runs out of room it is the
+ * usage that is cut off, never the buttons after it.
+ */
 .usage {
   display: flex;
   gap: 8px;
   margin-right: 6px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .usage-chip {
@@ -1798,9 +1808,23 @@ button:focus-visible {
   cursor: default;
 }
 
+/* A model's name comes from the account: a long one is cut short, the tooltip has it whole. */
+.usage-label {
+  max-width: 9ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* A narrow window keeps the figures and drops the bars, so the status chips still fit. */
 @media (max-width: 1040px) {
   .usage-chip .ctx-bar {
+    display: none;
+  }
+}
+
+/* With per-model limits there are more chips, so the bars go sooner. */
+@media (max-width: 1320px) {
+  .usage-models .ctx-bar {
     display: none;
   }
 }

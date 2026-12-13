@@ -7,6 +7,14 @@ export const SESSION_ENV = 'NEELY_SESSION'
 export const SECRET_ENV = 'NEELY_SECRET'
 export const SESSION_HEADER = 'X-Neely-Session'
 export const SECRET_HEADER = 'X-Neely-Secret'
+/**
+ * A session's SessionStart hook says in this header how the session signs in: STORED_SIGN_IN
+ * alone when nothing in its environment replaces the sign-in Claude Code stored where the app
+ * looks for it, with a letter after it for each variable that does, and one more when its home
+ * folder is not the app's. Only that much is sent, never a variable's value.
+ */
+export const SIGN_IN_HEADER = 'X-Neely-Sign-In'
+export const STORED_SIGN_IN = 'stored'
 /** Path on the hook server that takes a session's status line input and replies with it. */
 export const STATUS_ROUTE = 'status'
 

@@ -434,7 +434,9 @@ Each tile and the focus header show how full the session's context window is, fo
 
 The toolbar shows, left of the settings button, how much of the Claude account's limits is used:
 `5h` for the 5-hour limit and `Week` for the weekly one, each with a bar and a percentage.
-Hovering one says when it resets. The bar turns amber at 75% and red at 90%.
+A weekly limit that counts one model only follows them under the model's name, for example
+`Fable` (at most three are shown). Hovering one says when it resets. The bar turns amber at 75%
+and red at 90%.
 
 - The figures come from the same status line input as the context window (`rate_limits`), so
   they need the relay described above. Claude Code only reports them for subscription accounts
@@ -442,11 +444,30 @@ Hovering one says when it resets. The bar turns amber at 75% and red at 90%.
 - They are as fresh as the last status line update of any Claude Code session in the app. With
   no session active they do not change, and a window that has passed its reset time is hidden
   until a session reports it again.
+- The per-model weekly limits are not in the status line input. For them the app asks the
+  account itself, at the address Claude Code's own usage screen reads
+  (`api.anthropic.com/api/oauth/usage`), using the sign-in Claude Code stored: this user's
+  `Claude Code-credentials` item in the macOS Keychain, or `.credentials.json` in the default
+  Claude config directory (`~/.claude`) elsewhere. It asks only while a session is reporting,
+  at most once every five minutes. The token is read each time, never stored or renewed by the
+  app, and sent nowhere but Anthropic. This address is not a documented API: if it changes, or
+  the sign-in cannot be read or has expired, the per-model figures are simply left out. When
+  the Keychain refuses (access denied, locked, or the question left unanswered), it is not
+  asked again until the app is restarted.
+- The figures belong to the sign-in they were asked with. The app looks at the stored sign-in
+  at most every 30 seconds; when it has become another one, the earlier figures are withdrawn
+  and the account is asked again at once.
+- The stored sign-in is only used for a session that uses it too. Each session says so when it
+  starts, through its SessionStart hook: whether anything in its environment makes Claude Code
+  sign in some other way (`CLAUDE_CONFIG_DIR`, a token or API key handed over in a variable or
+  file descriptor, `ANTHROPIC_BASE_URL`, Bedrock, Vertex or Foundry, or
+  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, which hides those from the hook), and whether its home
+  folder is the app's. Only that much is reported, never a variable's value. The figures of a
+  session that signs in some other way are shown without the per-model ones.
 - Limits: there is one set of figures, the latest reported, so sessions signed in to different
-  accounts overwrite each other. The per-model weekly limit shown in Claude's settings is not in
-  the status line input, so it is not shown. Other agents report nothing.
+  accounts overwrite each other. Other agents report nothing.
 
-See `src/shared/usage.ts`.
+See `src/shared/usage.ts` and `src/main/claudeUsage.ts`.
 
 ## Git branch
 

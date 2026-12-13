@@ -32,7 +32,10 @@ afterEach(() => {
 })
 
 describe('buildHookSettings', () => {
-  const s = buildHookSettings(5123).hooks as Record<string, Group[]>
+  const s = buildHookSettings(5123, {}, undefined, "C:\\Users\\O'Neil").hooks as Record<
+    string,
+    Group[]
+  >
 
   it('uses http handler url with event name', () => {
     expect(s.Stop[0].hooks[0].url).toBe('http://127.0.0.1:5123/hook/Stop')
@@ -55,8 +58,23 @@ describe('buildHookSettings', () => {
     expect(h).toMatchObject({ type: 'command', shell: 'powershell', timeout: 5 })
     expect(h.command).toBe(
       `$input | curl.exe -s -m 3 -o NUL -X POST -H "${SESSION_HEADER}: $env:NEELY_SESSION" ` +
-        `-H "${SECRET_HEADER}: $env:NEELY_SECRET" -H "Content-Type: application/json" ` +
+        `-H "${SECRET_HEADER}: $env:NEELY_SECRET" ` +
+        `-H "X-Neely-Sign-In: stored$(if($env:CLAUDE_CONFIG_DIR){'d'})` +
+        `$(if($env:CLAUDE_CODE_OAUTH_TOKEN){'o'})` +
+        `$(if($env:CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR){'f'})` +
+        `$(if($env:ANTHROPIC_AUTH_TOKEN){'a'})$(if($env:ANTHROPIC_API_KEY){'k'})` +
+        `$(if($env:CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR){'p'})$(if($env:ANTHROPIC_BASE_URL){'u'})` +
+        `$(if($env:CLAUDE_CODE_USE_BEDROCK){'b'})$(if($env:CLAUDE_CODE_USE_VERTEX){'v'})` +
+        `$(if($env:CLAUDE_CODE_USE_FOUNDRY){'y'})$(if($env:CLAUDE_CODE_SUBPROCESS_ENV_SCRUB){'s'})` +
+        `$(if($env:USERPROFILE -ne 'C:\\Users\\O''Neil'){'h'})" ` +
+        `-H "Content-Type: application/json" ` +
         `--data-binary '@-' http://127.0.0.1:5123/hook/SessionStart`
+    )
+  })
+  it('lets no session vouch for the stored sign-in when the home folder is not given', () => {
+    const h = buildHookSettings(5123).hooks.SessionStart[0] as Group
+    expect((h.hooks[0] as unknown as { command: string }).command).toContain(
+      `$(if($env:CLAUDE_CODE_SUBPROCESS_ENV_SCRUB){'s'})h" `
     )
   })
   it('every http handler has type, headers and allowedEnvVars', () => {

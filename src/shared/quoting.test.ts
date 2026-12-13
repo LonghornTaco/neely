@@ -5,6 +5,11 @@ describe('psQuote', () => {
   it('single-quotes and doubles embedded quotes', () => {
     expect(psQuote("C:\\Users\\O'Brien\\x.json")).toBe("'C:\\Users\\O''Brien\\x.json'")
   })
+  it('doubles the typographic single quotes PowerShell also ends a string at', () => {
+    expect(psQuote('O\u2019Neil \u2018a\u201ab\u201b')).toBe(
+      "'O\u2019\u2019Neil \u2018\u2018a\u201a\u201ab\u201b\u201b'"
+    )
+  })
 })
 
 describe('quoteDroppedPaths', () => {

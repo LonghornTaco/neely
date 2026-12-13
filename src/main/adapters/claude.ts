@@ -9,7 +9,9 @@ import {
   SECRET_HEADER,
   SESSION_ENV,
   SESSION_HEADER,
+  SIGN_IN_HEADER,
   STATUS_ROUTE,
+  STORED_SIGN_IN,
   type AgentAdapter
 } from './types'
 
@@ -30,6 +32,29 @@ const NOTIFICATION_TYPES = [
   'agent_needs_input'
 ]
 
+/**
+ * The variables that make Claude Code sign in with something other than the sign-in it stored
+ * in the default place, each with the letter that reports it (see SIGN_IN_HEADER).
+ */
+const SIGN_IN_OVERRIDES: [name: string, flag: string][] = [
+  ['CLAUDE_CONFIG_DIR', 'd'],
+  ['CLAUDE_CODE_OAUTH_TOKEN', 'o'],
+  ['CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR', 'f'],
+  ['ANTHROPIC_AUTH_TOKEN', 'a'],
+  ['ANTHROPIC_API_KEY', 'k'],
+  ['CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'p'],
+  ['ANTHROPIC_BASE_URL', 'u'],
+  ['CLAUDE_CODE_USE_BEDROCK', 'b'],
+  ['CLAUDE_CODE_USE_VERTEX', 'v'],
+  ['CLAUDE_CODE_USE_FOUNDRY', 'y'],
+  // With this set Claude Code hides the variables above from the commands it runs, the hook
+  // included: that none of them shows then says nothing.
+  ['CLAUDE_CODE_SUBPROCESS_ENV_SCRUB', 's']
+]
+
+/** The letter that reports a home folder other than the app's. */
+const HOME_FLAG = 'h'
+
 function handler(port: number, suffix: string): unknown {
   return {
     type: 'http',
@@ -46,11 +71,22 @@ function handler(port: number, suffix: string): unknown {
  * PowerShell is named explicitly because the default shell depends on whether Git Bash is
  * installed. It prints nothing, so nothing is added to the session's context. Compaction is
  * left out: it can happen mid-turn, and SessionStart means Idle.
+ *
+ * The hook runs in the session's own environment and in a known shell, so it is also where the
+ * session says how it signs in (see SIGN_IN_HEADER).
  */
-function sessionStartGroup(port: number, d: ShellDialect): unknown {
+function sessionStartGroup(port: number, d: ShellDialect, home: string | undefined): unknown {
+  const signIn = [
+    STORED_SIGN_IN,
+    ...SIGN_IN_OVERRIDES.map(([name, flag]) => d.whenSet(name, flag)),
+    // The stored sign-in is looked for under the app's home folder. A session with another one
+    // has another sign-in; when the app's is not given, no session can vouch for it.
+    home === undefined ? HOME_FLAG : d.whenNot(d.homeVar, home, HOME_FLAG)
+  ].join('')
   const headers = [
     `${SESSION_HEADER}: ${d.envVar(SESSION_ENV)}`,
     `${SECRET_HEADER}: ${d.envVar(SECRET_ENV)}`,
+    `${SIGN_IN_HEADER}: ${signIn}`,
     'Content-Type: application/json'
   ]
     .map((h) => `-H "${h}"`)
@@ -71,7 +107,8 @@ function sessionStartGroup(port: number, d: ShellDialect): unknown {
 export function buildHookSettings(
   port: number,
   userHooks: Record<string, unknown[]> = {},
-  dialect: ShellDialect = POWERSHELL
+  dialect: ShellDialect = POWERSHELL,
+  home?: string
 ): { hooks: Record<string, unknown[]> } {
   const app: Record<string, unknown[]> = {}
   for (const e of PLAIN_EVENTS) app[e] = [{ hooks: [handler(port, e)] }]
@@ -80,7 +117,7 @@ export function buildHookSettings(
     matcher: t,
     hooks: [handler(port, `Notification/${t}`)]
   }))
-  app.SessionStart = [sessionStartGroup(port, dialect)]
+  app.SessionStart = [sessionStartGroup(port, dialect, home)]
 
   const hooks: Record<string, unknown[]> = {}
   for (const [event, groups] of Object.entries(userHooks)) hooks[event] = [...groups]
@@ -147,10 +184,11 @@ export function buildStatusLine(
 /**
  * `userStatusLine` turns the status line relay on: it is asked for the user's own status line
  * each time a session starts, so a change to it applies to the next session. `dialect` is the
- * shell the sessions and their hook commands run in.
+ * shell the sessions and their hook commands run in, `home` the app's home folder, which a
+ * session must share for its sign-in to count as the stored one (see SIGN_IN_HEADER).
  */
 export function createClaudeAdapter(
-  opts: { userStatusLine?: () => StatusLine | null; dialect?: ShellDialect } = {}
+  opts: { userStatusLine?: () => StatusLine | null; dialect?: ShellDialect; home?: string } = {}
 ): AgentAdapter {
   const d = opts.dialect ?? POWERSHELL
   let settingsPath: string | null = null
@@ -159,7 +197,7 @@ export function createClaudeAdapter(
   const write = (): void => {
     if (!settingsPath) return
     const settings = {
-      ...buildHookSettings(port, {}, d),
+      ...buildHookSettings(port, {}, d, opts.home),
       ...(opts.userStatusLine
         ? { statusLine: buildStatusLine(port, opts.userStatusLine(), d) }
         : {})

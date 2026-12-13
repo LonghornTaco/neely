@@ -6,6 +6,7 @@ import {
   Menu,
   Notification,
   Tray,
+  net,
   session,
   type MenuItemConstructorOptions
 } from 'electron'
@@ -25,6 +26,7 @@ import { mergeUsage, sameUsage, type AccountUsage } from '@shared/usage'
 import { statusIcon } from './appIcons'
 import { createClaudeAdapter, curlCanRelay, readUserStatusLine } from './adapters/claude'
 import { createCodexAdapter } from './adapters/codex'
+import { createModelUsagePoller, readClaudeCredentials, storedCredentials } from './claudeUsage'
 import { createPlainAdapters } from './adapters/plain'
 import { cliSessions, cliStateFile, openRequestOf } from './cliProtocol'
 import { startCliServer } from './cliServer'
@@ -70,8 +72,19 @@ let quitAsking = false
 /** Notifications on screen, kept so their click handlers stay alive until they are dismissed. */
 const openNotices = new Set<Notification>()
 let tray: Tray | null = null
-/** The Claude account's rate limits, as the sessions' status lines last reported them. */
+/**
+ * The Claude account's rate limits: the windows as the sessions' status lines last reported
+ * them, and the per-model weekly limits as the account last stated them.
+ */
 let accountUsage: AccountUsage | null = null
+
+/** Lays newer figures over the known ones and tells the window when something changed. */
+function updateUsage(newer: AccountUsage): void {
+  const next = mergeUsage(accountUsage, newer)
+  if (sameUsage(accountUsage, next)) return
+  accountUsage = next
+  sendToRenderer(mainWindow, IPC.usage, next)
+}
 /** The "still running in the tray" note is shown once per run. */
 let trayHintShown = false
 /** The updater, when this copy updates itself (installed, and signed on macOS). */
@@ -400,20 +413,35 @@ async function startBackend(): Promise<void> {
   const adapters = [
     createClaudeAdapter({
       dialect,
+      home: homedir(),
       ...(curlRelays(dialect) ? { userStatusLine: () => readUserStatusLine(claudeDir) } : {})
     }),
     createCodexAdapter({ dialect }),
     ...createPlainAdapters()
   ]
+  const modelUsage = createModelUsagePoller({
+    credentials: () =>
+      readClaudeCredentials(storedCredentials(process.platform, homedir()), userInfo().username),
+    fetch: (url, init) => net.fetch(url, init),
+    onModels: (models) => updateUsage({ models })
+  })
   const server = await startHookServer({
     secret,
     onEvent: (e) => manager?.handleHook(e),
     onStatus: (id, report) => manager?.handleStatus(id, report),
-    onUsage: (reported) => {
-      const next = mergeUsage(accountUsage, reported)
-      if (sameUsage(accountUsage, next)) return
-      accountUsage = next
-      sendToRenderer(mainWindow, IPC.usage, next)
+    onUsage: (reported, storedSignIn, sessionId) => {
+      // Every session's secret reaches the programs it runs, and outlives it in them. Only a
+      // Claude Code session that is still running speaks for the account.
+      if (!manager?.runs(sessionId, 'claude')) return
+      // The per-model limits are asked for with the stored sign-in, so they only belong beside
+      // the figures of a session that uses it. Another session's figures are shown without.
+      if (storedSignIn) {
+        modelUsage.poke()
+        updateUsage(reported)
+      } else {
+        modelUsage.hide()
+        updateUsage({ ...reported, models: [] })
+      }
     }
   })
   hookServer = server

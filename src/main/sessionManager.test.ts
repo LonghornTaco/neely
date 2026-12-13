@@ -1299,6 +1299,19 @@ describe('SessionManager', () => {
       latestContext: () => null
     }
 
+    it('says whether a session of a given agent is running', async () => {
+      const x = setup()
+      const m = new SessionManager({ ...x.deps, adapters: [...x.deps.adapters, codex] })
+      const first = m.launch(dir, 'new', 80, 24)
+      const second = m.launch(dir, 'new', 80, 24, undefined, 'codex')
+      expect(m.runs(first.id, 'claude')).toBe(true)
+      expect(m.runs(first.id, 'codex')).toBe(false)
+      expect(m.runs(second.id, 'claude')).toBe(false)
+      expect(m.runs('nope', 'claude')).toBe(false)
+      await m.close(first.id)
+      expect(m.runs(first.id, 'claude')).toBe(false)
+    })
+
     it('launches the named agent, the first one by default, and saves which it was', () => {
       const x = setup()
       const m = new SessionManager({ ...x.deps, adapters: [...x.deps.adapters, codex] })
