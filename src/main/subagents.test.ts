@@ -61,9 +61,21 @@ describe('listSubagents', () => {
     expect(byId.c3).not.toHaveProperty('model')
   })
 
-  it('leaves out subagents started before `since`', async () => {
+  it('leaves out subagents last written before `since`', async () => {
     add('old', { agentType: 'Explore', finished: true })
+    // cut off with the run it belonged to, so never marked finished
+    add('cut', { agentType: 'Explore' })
     expect(await listSubagents(transcript, Date.now() + 60_000)).toEqual([])
+  })
+
+  it('keeps a subagent of an earlier run that was woken after `since`', async () => {
+    add('a1', { agentType: 'Explore' })
+    const file = path.join(dir, 'agent-a1.jsonl')
+    const since = Date.now() + 60_000
+    fs.utimesSync(file, new Date(since + 5000), new Date(since + 5000))
+    expect(fs.statSync(file).birthtimeMs).toBeLessThan(since)
+    const kids = await listSubagents(transcript, since)
+    expect(kids).toMatchObject([{ id: 'a1', status: 'working' }])
   })
 })
 

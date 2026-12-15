@@ -89,7 +89,7 @@ export interface SessionManagerDeps {
   emitRemoved(id: SessionId): void
   /** Reads context usage from a transcript; omitted means context is not tracked. */
   readContext?(transcriptPath: string, adapter: AgentAdapter): Promise<ContextUsage | null>
-  /** Lists the subagents started since `since`; omitted means subagents are not tracked. */
+  /** Lists the subagents active since `since`; omitted means subagents are not tracked. */
   listSubagents?(transcriptPath: string, since: number): Promise<SubagentInfo[]>
   /** Reads one subagent's transcript, model and context for the read-only view. */
   readSubagentTranscript?(transcriptPath: string, agentId: string): Promise<SubagentView>
@@ -119,7 +119,7 @@ interface Session {
   info: SessionInfo
   pty: PtyLike
   state: StatusState
-  /** When the app started it: older subagents belong to earlier runs of a resumed session. */
+  /** When the app started it: subagents not active since belong to earlier runs of a resumed session. */
   launchedAt: number
   transcriptPath?: string
   /** The context window size its status line reported: exact, where a transcript only allows a guess. */
