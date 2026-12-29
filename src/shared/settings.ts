@@ -16,6 +16,21 @@ export interface Settings {
   warnBeforeClose: boolean
   /** New versions are downloaded in the background and installed when the app quits. */
   autoUpdate: boolean
+  /** Font size of the terminals, in px. */
+  terminalFontSize: number
+}
+
+/** The settings that are on or off: the switches of the settings dialog. */
+export type SwitchSetting = {
+  [K in keyof Settings]: Settings[K] extends boolean ? K : never
+}[keyof Settings]
+
+export const MIN_TERMINAL_FONT_SIZE = 10
+export const MAX_TERMINAL_FONT_SIZE = 24
+
+/** A terminal font size in whole pixels, within the range the settings offer. */
+export function clampTerminalFontSize(px: number): number {
+  return Math.min(MAX_TERMINAL_FONT_SIZE, Math.max(MIN_TERMINAL_FONT_SIZE, Math.round(px)))
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -25,7 +40,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notifySound: true,
   closeToTray: true,
   warnBeforeClose: true,
-  autoUpdate: true
+  autoUpdate: true,
+  terminalFontSize: 13
 }
 
 /** Settings from untrusted input (the config file, the renderer): unknown or bad fields get defaults. */
@@ -34,7 +50,10 @@ export function normalizeSettings(v: unknown): Settings {
   const out = { ...DEFAULT_SETTINGS }
   for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
     const given = o[key]
-    if (typeof given === 'boolean') out[key] = given
+    if (key === 'terminalFontSize') {
+      if (typeof given === 'number' && Number.isFinite(given))
+        out[key] = clampTerminalFontSize(given)
+    } else if (typeof given === 'boolean') out[key] = given
   }
   return out
 }

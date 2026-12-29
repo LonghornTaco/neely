@@ -37,6 +37,7 @@ import type { AccountUsage } from '@shared/usage'
 import { colsRowsFor, terminals } from './terminal/registry'
 import { sessionCycleStep } from './terminal/keys'
 import { paneInnerSize, TITLE_BAR_H, TOOLBAR_H, type Area } from './geometry'
+import { createSettingsSaver } from './settingsSaver'
 import { singleFlight } from './singleFlight'
 
 /** The tabs of the settings. */
@@ -167,6 +168,20 @@ function storedDockThree(): PaneLayout {
 
 /** One pending settle per parent: arrivals stay highlighted until it fires. */
 const settleTimers = new Map<SessionId, ReturnType<typeof setTimeout>>()
+/** Saves the settings to main; what it reports goes into the store (see updateSettings). */
+const settingsSaver = createSettingsSaver<Settings>(
+  (settings) => window.am.saveSettings(settings),
+  DEFAULT_SETTINGS,
+  {
+    stored: (settings) => useStore.setState({ settings }),
+    failed: (confirmed, e) =>
+      useStore.setState({
+        settings: confirmed,
+        settingsOpen: false,
+        error: `Could not save settings: ${String(e)}`
+      })
+  }
+)
 
 function clearSettle(id: SessionId): void {
   const t = settleTimers.get(id)
@@ -362,17 +377,9 @@ export const useStore = create<Store>()((set, get) => ({
   setSettingsTab: (tab) => set({ settingsTab: tab }),
 
   updateSettings: (patch) => {
-    const before = get().settings
-    set({ settings: { ...before, ...patch } })
-    window.am.saveSettings({ ...before, ...patch }).then(
-      (stored) => set({ settings: stored }),
-      (e: unknown) =>
-        set({
-          settings: before,
-          settingsOpen: false,
-          error: `Could not save settings: ${String(e)}`
-        })
-    )
+    const next = { ...get().settings, ...patch }
+    set({ settings: next })
+    settingsSaver.save(next)
   },
 
   askConfirm: (req) => {
@@ -496,8 +503,16 @@ export function initStore(): () => void {
     // like a click into its pane: a finished session the user comes to turns idle
     if (!wasActive) window.am.notifyFocused(id)
   })
-  void window.am.getSettings().then(
-    (settings) => useStore.setState({ settings }),
+  // The terminals follow the font size setting, whoever changes it.
+  const offFontSize = useStore.subscribe((s, prev) => {
+    if (s.settings.terminalFontSize !== prev.settings.terminalFontSize)
+      terminals.setFontSize(s.settings.terminalFontSize)
+  })
+  const settingsLoaded = window.am.getSettings().then(
+    (settings) => {
+      settingsSaver.confirm(settings)
+      useStore.setState({ settings })
+    },
     () => undefined
   )
   const offUsage = window.am.onUsage((usage) => useStore.setState({ usage }))
@@ -517,8 +532,10 @@ export function initStore(): () => void {
   )
   void window.am
     .listSessions()
-    .then((list) => {
+    .then(async (list) => {
       list.forEach((info) => addSession(info))
+      // The sessions are started at the grid of the font size set, so that is needed first.
+      await settingsLoaded
       // Reopen last run's sessions (main does this once per run, and only if the setting is on).
       const { cols, rows } = colsRowsFor(paneInnerSize('full', useStore.getState().area))
       return window.am.restoreSessions(cols, rows)
@@ -555,6 +572,7 @@ export function initStore(): () => void {
   window.addEventListener('keydown', onCycleKey, true)
   return () => {
     window.removeEventListener('keydown', onCycleKey, true)
+    offFontSize()
     offUpdated()
     offRemoved()
     offConfirm()

@@ -10,3 +10,6 @@ export function isDirEntry(v: unknown): v is DirEntry {
   const e = v as Record<string, unknown>
   return isNonEmptyString(e.id) && isNonEmptyString(e.name) && isNonEmptyString(e.path)
 }
+
+/** Largest terminal width or height (in cells): main refuses a launch or a resize past it. */
+export const MAX_TERMINAL_DIM = 1000

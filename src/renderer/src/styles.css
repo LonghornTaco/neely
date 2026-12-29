@@ -2006,6 +2006,69 @@ button:focus-visible {
   border-top: 1px solid var(--line);
 }
 
+.settings-row-stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.settings-row-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.stepper {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stepper-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.stepper-button:hover {
+  background: #232936;
+}
+
+.stepper-button[aria-disabled='true'] {
+  color: #5b6474;
+  background: transparent;
+  cursor: default;
+}
+
+.stepper-value {
+  min-width: 44px;
+  text-align: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* One line of terminal text at the size set. The height holds the largest size, so the dialog
+   does not move as the size changes. */
+.font-sample {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  white-space: pre;
+}
+
 .settings-row-text {
   min-width: 0;
   display: flex;

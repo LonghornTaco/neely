@@ -1,14 +1,11 @@
 import fs from 'fs'
 import path from 'path'
 import type { DirEntry, LaunchMode } from '@shared/types'
-import { isDirEntry, isNonEmptyString } from '@shared/validate'
+import { MAX_TERMINAL_DIM, isDirEntry, isNonEmptyString } from '@shared/validate'
 
 export function isPositiveInt(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v > 0
 }
-
-/** Largest terminal width or height (in cells) the renderer may ask for. */
-export const MAX_TERMINAL_DIM = 1000
 
 /** A terminal column or row count: an integer from 1 to MAX_TERMINAL_DIM. */
 export function isTerminalDim(v: unknown): v is number {

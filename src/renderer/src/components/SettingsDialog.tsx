@@ -1,10 +1,16 @@
 import { useEffect, useRef } from 'react'
 import { APP_NAME } from '@shared/appName'
-import type { Settings } from '@shared/settings'
+import {
+  MAX_TERMINAL_FONT_SIZE,
+  MIN_TERMINAL_FONT_SIZE,
+  clampTerminalFontSize,
+  type SwitchSetting
+} from '@shared/settings'
 import { useStore, type SettingsTab } from '../store'
+import { TERMINAL_FONT, TERMINAL_THEME } from '../theme'
 import { updateStatus } from '../updateStatus'
 
-type SwitchRow = { key: keyof Settings; name: string; help: string }
+type SwitchRow = { key: SwitchSetting; name: string; help: string }
 
 const GENERAL: SwitchRow[] = [
   {
@@ -105,6 +111,83 @@ function Switches({ rows }: { rows: SwitchRow[] }): React.JSX.Element {
         </div>
       ))}
     </>
+  )
+}
+
+/**
+ * The terminals' font size: one step per click, so every open terminal is resized once per change
+ * (a slider would resize them all the way along a drag). The sample shows the size, as the
+ * dialog covers much of the terminals behind it.
+ */
+function FontSizeRow(): React.JSX.Element {
+  const size = useStore((s) => s.settings.terminalFontSize)
+  const update = useStore((s) => s.updateSettings)
+  // At either end the button stays focusable (aria-disabled, not disabled): a disabled button
+  // would drop the focus out of the dialog, and its keys with it.
+  const step = (by: number): void => {
+    const next = clampTerminalFontSize(size + by)
+    if (next !== size) update({ terminalFontSize: next })
+  }
+  const atMin = size <= MIN_TERMINAL_FONT_SIZE
+  const atMax = size >= MAX_TERMINAL_FONT_SIZE
+  return (
+    <div className="settings-row settings-row-stacked">
+      <div className="settings-row-line">
+        <div className="settings-row-text">
+          <span id="setting-terminalFontSize" className="settings-row-name">
+            Terminal font size
+          </span>
+          <span className="settings-row-help">
+            The size of the text in every session, open ones included. Their panes stay as they are,
+            so a larger size shows fewer columns and rows.
+          </span>
+        </div>
+        <div className="stepper" role="group" aria-labelledby="setting-terminalFontSize">
+          <button
+            type="button"
+            className="stepper-button"
+            aria-label="Smaller"
+            aria-disabled={atMin}
+            onClick={() => step(-1)}
+          >
+            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
+              <path d="M2 6h8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
+          <output className="stepper-value" aria-live="polite">
+            {size} px
+          </output>
+          <button
+            type="button"
+            className="stepper-button"
+            aria-label="Larger"
+            aria-disabled={atMax}
+            onClick={() => step(1)}
+          >
+            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
+              <path
+                d="M2 6h8M6 2v8"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div
+        className="font-sample"
+        aria-hidden="true"
+        style={{
+          fontFamily: TERMINAL_FONT,
+          fontSize: size,
+          background: TERMINAL_THEME.background,
+          color: TERMINAL_THEME.foreground
+        }}
+      >
+        ~/projects $ git status 0123456789
+      </div>
+    </div>
   )
 }
 
@@ -303,7 +386,12 @@ export function SettingsDialog(): React.JSX.Element | null {
             aria-labelledby={`settings-tab-${current.id}`}
           >
             <h2 className="settings-pane-title">{current.name}</h2>
-            {tab === 'general' && <Switches rows={GENERAL} />}
+            {tab === 'general' && (
+              <>
+                <Switches rows={GENERAL} />
+                <FontSizeRow />
+              </>
+            )}
             {tab === 'notifications' && <Switches rows={NOTIFICATIONS} />}
             {tab === 'updates' && <UpdatesPane />}
           </div>

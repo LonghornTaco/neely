@@ -20,7 +20,7 @@ import { is } from '@electron-toolkit/utils'
 import { APP_ID, APP_NAME, LEGACY_APP_ID } from '@shared/appName'
 import { IPC } from '@shared/types'
 import { overallStatus } from '@shared/statusColors'
-import type { Settings } from '@shared/settings'
+import type { SwitchSetting } from '@shared/settings'
 import type { OpenRequest, ShutdownProgress, Status, UpdateView } from '@shared/types'
 import { mergeUsage, sameUsage, type AccountUsage } from '@shared/usage'
 import { statusIcon } from './appIcons'
@@ -133,7 +133,7 @@ function notify(
 }
 
 /** An on/off setting as it is now; off when the settings cannot be read. */
-function settingOn(key: keyof Settings): boolean {
+function settingOn(key: SwitchSetting): boolean {
   try {
     return loadSettings(app.getPath('userData'))[key]
   } catch {

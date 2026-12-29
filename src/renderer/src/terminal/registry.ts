@@ -5,11 +5,12 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import type { SessionId } from '@shared/types'
 import { quoteDroppedPaths } from '@shared/quoting'
-import { TERMINAL_FONT, TERMINAL_FONT_SIZE, TERMINAL_THEME } from '../theme'
+import { DEFAULT_SETTINGS } from '@shared/settings'
+import { TERMINAL_FONT, TERMINAL_THEME } from '../theme'
 import { handleTermData, handleTermKey, type InputDeps } from './input'
 import { DataRouter } from './dataRouter'
 import { createLinkHandler } from './links'
-import { gridFor } from './grid'
+import { clampGrid, gridFor } from './grid'
 
 type Size = { width: number; height: number }
 const DEFAULT_SIZE: Size = { width: 640, height: 400 }
@@ -21,14 +22,16 @@ export function colsRowsFor(size: Size): { cols: number; rows: number } {
   return gridFor(size.width, size.height, measureCell(), SCROLLBAR_PX)
 }
 
+/** The terminals' font size in px: the setting, once it is known (see terminals.setFontSize). */
+let fontSize = DEFAULT_SETTINGS.terminalFontSize
 let cellCache: Size | null = null
-/** Cell size in px for the configured terminal font (measured with a hidden DOM probe). */
+/** Cell size in px for the terminal font at its current size (measured with a hidden DOM probe). */
 export function measureCell(): Size {
   if (cellCache) return cellCache
   const probe = document.createElement('span')
   probe.style.cssText =
     'position:absolute;visibility:hidden;white-space:pre;line-height:normal;' +
-    `font-family:${TERMINAL_FONT};font-size:${TERMINAL_FONT_SIZE}px`
+    `font-family:${TERMINAL_FONT};font-size:${fontSize}px`
   probe.textContent = 'W'.repeat(50)
   document.body.appendChild(probe)
   const rect = probe.getBoundingClientRect()
@@ -146,6 +149,7 @@ function fitEntry(e: Entry, widthPx: number, heightPx: number): void {
   if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) {
     dims = colsRowsFor({ width: widthPx, height: heightPx })
   }
+  dims = clampGrid(dims)
   if (dims.cols !== e.term.cols || dims.rows !== e.term.rows) e.term.resize(dims.cols, dims.rows)
   window.am.resize(e.id, dims.cols, dims.rows)
 }
@@ -158,7 +162,7 @@ export const terminals = {
     const term = new Terminal({
       linkHandler: createLinkHandler(openLink),
       fontFamily: TERMINAL_FONT,
-      fontSize: TERMINAL_FONT_SIZE,
+      fontSize,
       scrollback: 5000,
       cursorBlink: true,
       theme: { ...TERMINAL_THEME }
@@ -230,6 +234,22 @@ export const terminals = {
   fitTo(id: SessionId, widthPx: number, heightPx: number): void {
     const e = entries.get(id)
     if (e) fitEntry(e, widthPx, heightPx)
+  },
+
+  /**
+   * Change the font size of every terminal, open or yet to be made. Each keeps its pane and is
+   * fitted to it again, so what changes is how many columns and rows it (and its pty) has.
+   */
+  setFontSize(px: number): void {
+    if (px === fontSize) return
+    fontSize = px
+    cellCache = null
+    for (const e of entries.values()) {
+      e.term.options.fontSize = px
+      fitEntry(e, e.natural.width, e.natural.height)
+      // The WebGL renderer's cell is known only once it has rendered at the new size.
+      if (e.webgl) refitAfterRender(e)
+    }
   },
 
   naturalSize(id: SessionId): Size {

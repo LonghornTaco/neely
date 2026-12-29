@@ -63,5 +63,4 @@ export const MORPH_MS = 500
 export const MORPH_EASE = 'cubic-bezier(.2,.8,.2,1)'
 
 export const TERMINAL_FONT = 'Cascadia Mono, Consolas, monospace'
-export const TERMINAL_FONT_SIZE = 13
 export const TERMINAL_THEME = { background: '#08090B', foreground: '#D6DAE1' }

@@ -175,7 +175,8 @@ const am = {
     notifySound: true,
     closeToTray: true,
     warnBeforeClose: true,
-    autoUpdate: true
+    autoUpdate: true,
+    terminalFontSize: 13
   }),
   onReveal: () => () => {},
   saveSettings: async (s) => s,
